@@ -1,4 +1,4 @@
-export type ArgType = "A" | "R" | "C" | "J" | "I2" | "I3" | "I5" | "I8" | "";
+export type ArgType = "A" | "R" | "B" | "J" | "I2" | "I3" | "I5" | "I8" | "N";
 export type OpInfo = {
     argType: ArgType
     opcode: string
@@ -29,19 +29,19 @@ export const isa: Isa = {
         signUpdate: false,
     },
     GETDP: {
-        argType: "",
+        argType: "N",
         opcode: "10111",
         carryUpdate: false,
         signUpdate: false,
     },
     GETC: {
-        argType: "",
+        argType: "N",
         opcode: "10110",
         carryUpdate: false,
         signUpdate: false,
     },
     GETS: {
-        argType: "",
+        argType: "N",
         opcode: "1011#",
         carryUpdate: false,
         signUpdate: false,
@@ -53,19 +53,19 @@ export const isa: Isa = {
         signUpdate: true,
     },
     EI: {
-        argType: "",
+        argType: "N",
         opcode: "101#1",
         carryUpdate: false,
         signUpdate: false,
     },
     INT: {
-        argType: "",
+        argType: "N",
         opcode: "101#0",
         carryUpdate: false,
         signUpdate: false,
     },
     DI: {
-        argType: "",
+        argType: "N",
         opcode: "101##",
         carryUpdate: false,
         signUpdate: false,
@@ -161,19 +161,19 @@ export const isa: Isa = {
         signUpdate: false,
     },
     SETDP: {
-        argType: "",
+        argType: "N",
         opcode: "#0111",
         carryUpdate: false,
         signUpdate: false,
     },
     SETC: {
-        argType: "",
+        argType: "N",
         opcode: "#0110",
         carryUpdate: false,
         signUpdate: false,
     },
     SETS: {
-        argType: "",
+        argType: "N",
         opcode: "#011#",
         carryUpdate: false,
         signUpdate: false,
@@ -191,7 +191,7 @@ export const isa: Isa = {
         signUpdate: false,
     },
     WFI: {
-        argType: "",
+        argType: "N",
         opcode: "#01#0",
         carryUpdate: false,
         signUpdate: false,
@@ -203,10 +203,10 @@ export const isa: Isa = {
         signUpdate: false,
     },
     NOT: {
-        argType: "",
+        argType: "N",
         opcode: "#0#11",
         carryUpdate: false,
-        signUpdate: false,
+        signUpdate: true,
     },
     CALA: {
         argType: "I8",
@@ -227,19 +227,19 @@ export const isa: Isa = {
         signUpdate: false,
     },
     RET: {
-        argType: "",
+        argType: "N",
         opcode: "#0#00",
         carryUpdate: false,
         signUpdate: false,
     },
     IRET: {
-        argType: "",
+        argType: "N",
         opcode: "#0#0#",
-        carryUpdate: false,
-        signUpdate: false,
+        carryUpdate: true,
+        signUpdate: true,
     },
     BS: {
-        argType: "C",
+        argType: "B",
         opcode: "#0##.",
         carryUpdate: false,
         signUpdate: false,

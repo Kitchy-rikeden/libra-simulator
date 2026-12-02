@@ -1,8 +1,7 @@
-import { match, P } from "ts-pattern";
+import { match } from "ts-pattern";
 import { balancedDiv, BalancedTernary as BT } from "./balanced_ternary";
-import { ArgType, OpInfo, isa } from "./isa";
+import { OpInfo, isa } from "./isa";
 
-// type btChar = "1" | "0" | "#";
 type t1 = number;
 type t2 = number;
 type t3 = number;
@@ -80,12 +79,6 @@ class Memory {
     }
 }
 
-// function btCharToReg(c: string): string {
-//     return c === "1" ? "A" :
-//         c === "0" ? "B" :
-//             "C";
-// }
-
 type ALUResult = {
     res: t5,
     carry: t1,
@@ -93,20 +86,20 @@ type ALUResult = {
 };
 
 const alu = {
-    _sign(x: number): t1 {
+    sign(x: number): t1 {
         if (x > 0) return 1;
         else if (x == 0) return 0;
         else return -1;
     },
 
     add(a: t5, b: t5, c: t1): ALUResult {
-        const sign = this._sign(a + b + c);
+        const sign = this.sign(a + b + c);
         const [carry, res] = balancedDiv(a + b + c, 243); // -121 ~ 121に制限
         return { res, carry, sign };
     },
 
     sub(a: t5, b: t5, c: t1): ALUResult {
-        const sign = this._sign(a - b + c);
+        const sign = this.sign(a - b + c);
         const [carry, res] = balancedDiv(a - b + c, 243);
         return { res, carry, sign };
     },
@@ -128,7 +121,7 @@ const alu = {
         }
         const res = BT.strToInt(s);
         const carry = 0;
-        const sign = this._sign(res);
+        const sign = this.sign(res);
         return { res, carry, sign };
     },
 
@@ -149,14 +142,14 @@ const alu = {
         }
         const res = BT.strToInt(s);
         const carry = 0;
-        const sign = this._sign(res);
+        const sign = this.sign(res);
         return { res, carry, sign };
     },
 
     not(a: t5): ALUResult {
         const res = -a;
         const carry = 0;
-        const sign = this._sign(res);
+        const sign = this.sign(res);
         return { res, carry, sign };
     },
 
@@ -177,7 +170,7 @@ const alu = {
         }
         const res = BT.strToInt(s);
         const carry = 0;
-        const sign = this._sign(res);
+        const sign = this.sign(res);
         return { res, carry, sign };
     },
 
@@ -194,7 +187,7 @@ const alu = {
         }
         const [_, res] = balancedDiv(a, 243);
         const carry = 0;
-        const sign = this._sign(res);
+        const sign = this.sign(res);
         return { res, carry, sign };
     }
 }
@@ -315,10 +308,10 @@ export class Core {
                     .otherwise(invalidBTChar);
 
                 const AVal = this.getReg(1);
-                if (op == "ST") {
+                if (op === "ST") {
                     storeFunc(AVal);
                 }
-                else if (op == "CMP") {
+                else if (op === "CMP") {
                     const res = alu.sub(AVal, src, 0);
                     this.state.sign = res.sign;
                 }
@@ -345,312 +338,206 @@ export class Core {
                 if (postEffect !== undefined) {
                     postEffect();
                 }
+
+                this.state.pc += words;
             })
+            .with("R", () => {
+                const pcAfterFetch = this.state.pc + 1;
+                this.state.pc = pcAfterFetch;
 
-        // match(op)
-        //     // OP2, OP2I命令
-        //     .with(P.string.regex(/^(1[10#]|00)[10].[10#]$/), () => {
-        //         const a = this.reg.a;
-        //         const immFlag = op[0] == "0";
-        //         let ri: t5;
-        //         if (immFlag) {
-        //             const imm = getByT5(this.memory.inst, this.pc + 1);
-        //             ri = BT.strToInt(imm);
-        //         }
-        //         else {
-        //             ri = this.getReg(op[1] as btChar);
-        //         }
+                const reg = inst[4];
+                const incr = match(op)
+                    .with("INC", () => 1)
+                    .with("DEC", () => -1)
+                    .otherwise(invlaidValue);
+                const [_, value] = balancedDiv(this.getReg(reg) + incr, 243);
 
-        //         // タプル化する関数
-        //         const t: (s: string, t: string, v: number) => [string, string, number]
-        //             = (s, t, v) => [s, t, v]
+                this.setReg(reg, value);
+                if (opInfo.signUpdate) {
+                    this.state.sign = alu.sign(value);
+                }
+            })
+            .with("J", () => {
+                match(op)
+                    .with("JA", () => {
+                        const page = BT.strToInt(inst.slice(2, 5));
+                        const offset = this.memory.get(this.state.pc + 1);
 
-        //         let [opname, opsym, v] = match(op.substring(2, 4))
-        //             .with("11", () => t("AND", "&", ALU.and(a, ri)))
-        //             .with("1#", () => t("OR", "|", ALU.or(a, ri)))
-        //             .with("01", () => t("ADD", "+", ALU.add(a, ri)))
-        //             .with("00", () => t("MOV", "", ri))
-        //             .with("0#", () => t("SUB", "-", ALU.sub(a, ri)))
-        //             .otherwise(() => t("undefined", "", 0));
+                        this.state.pc = page * 243 + offset;
+                    })
+                    .otherwise(invlaidValue);
+            })
+            .with("B", () => {
+                const condition: t1 = BT.strToInt(inst[4]);
+                const offset = this.memory.get(this.state.pc + 1);
+                const pcAfterFetch = this.state.pc + 2;
+                this.state.pc = pcAfterFetch;
 
-        //         if (opname === "undefined") {
-        //             throw Error(`Invalid opcode ${op}`);
-        //         }
+                match(op)
+                    .with("BS", () => {
+                        const [page, _] = balancedDiv(pcAfterFetch, 243);
 
-        //         this.setReg(op[4] as btChar, v);
-        //         this.sign = v > 0 ? "1" : v == 0 ? "0" : "#";
-        //         if (immFlag) {
-        //             this.pc += 2;
-        //         }
-        //         else {
-        //             this.pc += 1;
-        //         }
+                        if (this.state.sign == condition) {
+                            this.state.pc = page * 243 + offset;
+                        }
+                    })
+                    .otherwise(invlaidValue);
+            })
+            .with("I2", () => {
+                const imm: t2 = BT.strToInt(inst.slice(3, 5));
+                const pcAfterFetch = this.state.pc + 1;
+                this.state.pc = pcAfterFetch;
 
-        //         // info
-        //         const destReg = btCharToReg(op[4]);
-        //         const srcReg = btCharToReg(op[1]);
-        //         if (opname == "MOV") {
-        //             if (immFlag) {
-        //                 res.opname = "MOVI";
-        //                 res.description = `${destReg} = ${ri}`;
-        //             }
-        //             else {
-        //                 res.opname = "MOV";
-        //                 res.description = `${destReg} = ${srcReg}`;
-        //             }
-        //         }
-        //         else {
-        //             if (immFlag) {
-        //                 res.opname = opname + "I";
-        //                 res.description = `${destReg} = A ${opsym} ${ri}`;
-        //             }
-        //             else {
-        //                 res.opname = opname;
-        //                 res.description = `${destReg} = A ${opsym} ${srcReg}`;
-        //             }
-        //         }
-        //     })
+                if (op === "JR") {
+                    const pcAfterFetch = this.state.pc + 1;
+                    this.state.pc = pcAfterFetch + imm;
+                } else {
+                    match(op)
+                        .with("LDZ", () => {
+                            const v = this.memory.get(0, imm);
+                            this.setReg(1, v);
+                        })
+                        .with("LDS", () => {
+                            const addr = this.state.sp + imm;
+                            const v = this.memory.get(addr);
+                            this.setReg(1, v);
+                        })
+                        .with("IN", () => {
+                            const v = this.input(imm);
+                            this.setReg(1, v);
+                        })
+                        .with("SHL", () => {
+                            const { res, sign } = alu.shl(this.getReg(1), imm);
+                            if (opInfo.signUpdate) {
+                                this.state.sign = sign;
+                            }
+                            this.setReg(1, res);
+                        })
+                        .with("STZ", () => {
+                            this.memory.set(0, imm, this.getReg(1));
+                        })
+                        .with("STS", () => {
+                            const addr = this.state.sp + imm;
+                            this.memory.set(addr, this.getReg(1));
+                        })
+                        .with("OUT", () => {
+                            this.output(imm, this.getReg(1));
+                        })
+                        .otherwise(invlaidValue);
+                }
+            })
+            .with("I3", () => {
+                const imm: t3 = BT.strToInt(inst.slice(2, 5));
+                const pcAfterFetch = this.state.pc + 1;
+                this.state.pc = pcAfterFetch;
+                match(op)
+                    .with("BNZ", () => {
+                        if (this.state.sign !== 0) {
+                            this.state.pc = pcAfterFetch + imm;
+                        }
+                    })
+                    .otherwise(invlaidValue);
+            })
+            .with("I5", () => {
+                const imm: t5 = this.memory.get(this.state.pc + 1);
+                const pcAfterFetch = this.state.pc + 2;
+                this.state.pc = pcAfterFetch;
+                match(op)
+                    .with("LDP", () => {
+                        const [_, page] = balancedDiv(imm, 27);
+                        this.state.dp = page;
+                    })
+                    .with("CALP", () => {
+                        const [pc_h, pc_l] = balancedDiv(pcAfterFetch, 243);
+                        const sp = this.state.sp;
 
-        //     // LD, LDI
-        //     .with(P.string.regex(/^(1[10#]|00)#1[10#]$/), () => {
-        //         const immFlag = op[0] == "0";
-        //         let ri: t5;
-        //         if (immFlag) {
-        //             const imm = getByT5(this.memory.inst, this.pc + 1);
-        //             ri = BT.strToInt(imm);
-        //         }
-        //         else {
-        //             ri = this.getReg(op[1] as btChar);
-        //         }
+                        this.memory.set(sp - 1, pc_l);
+                        this.memory.set(sp - 2, pc_h);
+                        this.state.sp -= 2;
+                        this.state.pc = pc_h * 243 + imm;
+                    })
+                    .with("ADDSP", () => {
+                        this.state.sp += imm;
+                    })
+                    .otherwise(invlaidValue);
+            })
+            .with("I8", () => {
+                const imm3: t3 = BT.strToInt(inst.slice(2, 5));
+                const imm5: t5 = this.memory.get(this.state.pc + 1);
+                const pcAfterFetch = this.state.pc + 2;
+                this.state.pc = pcAfterFetch;
 
-        //         let v: t5;
-        //         // address 121 は MMIO
-        //         if (ri == 121) {
-        //             v = this.input();
-        //         }
-        //         else {
-        //             v = getByT5(this.memory.heap, ri);
-        //         }
+                match(op)
+                    .with("CALA", () => {
+                        const [pc_h, pc_l] = balancedDiv(pcAfterFetch, 243);
+                        const sp = this.state.sp;
 
-        //         this.setReg(op[4] as btChar, v);
-        //         if (immFlag) {
-        //             this.pc += 2;
-        //         }
-        //         else {
-        //             this.pc += 1;
-        //         }
+                        this.memory.set(sp - 1, pc_l);
+                        this.memory.set(sp - 2, pc_h);
+                        this.state.sp -= 2;
+                        this.state.pc = imm3 * 243 + imm5;
+                    })
+                    .otherwise(invlaidValue);
+            })
+            .with("N", () => {
+                const pcAfterFetch = this.state.pc + 1;
+                this.state.pc = pcAfterFetch;
 
-        //         // info
-        //         const destReg = btCharToReg(op[4]);
-        //         const srcReg = btCharToReg(op[1]);
-        //         if (immFlag) {
-        //             res.opname = "LDI";
-        //             res.description = `${destReg} = mem[${ri}]`;
-        //         }
-        //         else {
-        //             res.opname = "LD";
-        //             res.description = `${destReg} = mem[${srcReg}]`;
-        //         }
-        //     })
+                match(op)
+                    .with("GETDP", () => {
+                        this.setReg(1, this.state.dp);
+                    })
+                    .with("GETC", () => {
+                        this.setReg(1, this.state.carry);
+                    })
+                    .with("GETS", () => {
+                        this.setReg(1, this.state.sign);
+                    })
+                    .with("EI", () => { })  // interrupt not supported
+                    .with("INT", () => { }) // interrupt not supported
+                    .with("DI", () => { })  // interrupt not supported
+                    .with("SETDP", () => {
+                        const [_, dp] = balancedDiv(this.getReg(1), 27);
+                        this.state.dp = dp;
+                    })
+                    .with("SETC", () => {
+                        const [_, c] = balancedDiv(this.getReg(1), 3);
+                        this.state.carry = c;
+                    })
+                    .with("SETS", () => {
+                        const [_, s] = balancedDiv(this.getReg(1), 3);
+                        this.state.carry = s;
+                    })
+                    .with("WFI", () => { })  // interrupt not supported
+                    .with("NOT", () => {
+                        const { res, sign } = alu.not(this.getReg(1));
+                        this.setReg(1, res);
+                        if (opInfo.signUpdate) {
+                            this.state.sign = sign;
+                        }
+                    })
+                    .with("RET", () => {
+                        const sp = this.state.sp;
+                        const [_, page] = balancedDiv(this.memory.get(sp), 27);
+                        const offset = this.memory.get(sp + 1);
 
-        //     // CMP, CMPI
-        //     .with(P.string.regex(/^(1[10#]|00)#0.$/), () => {
-        //         const immFlag = op[0] == "0";
-        //         const a = this.reg.a;
-        //         let ri: t5;
-        //         if (immFlag) {
-        //             const imm = getByT5(this.memory.inst, this.pc + 1);
-        //             ri = BT.strToInt(imm);
-        //         }
-        //         else {
-        //             ri = this.getReg(op[1] as btChar);
-        //         }
-        //         const v = ALU.sub(a, ri);    // TODO: オーバーフローのことを考えて実機の実装変えなきゃ
+                        this.state.sp += 2;
+                        this.state.pc = page * 243 + offset;
+                    })
+                    .with("IRET", () => {
+                        const sp = this.state.sp;
+                        const [c_s, page] = balancedDiv(this.memory.get(sp), 27);
+                        const [carry, sign] = balancedDiv(c_s, 3);
+                        const offset = this.memory.get(sp + 1);
 
-        //         this.sign = v > 0 ? "1" : v == 0 ? "0" : "#";
-        //         if (immFlag) {
-        //             this.pc += 2;
-        //         }
-        //         else {
-        //             this.pc += 1;
-        //         }
-
-        //         // info
-        //         const srcReg = btCharToReg(op[1]);
-        //         if (immFlag) {
-        //             res.opname = "CMPI";
-        //             res.description = `A - ${ri}`;
-        //         }
-        //         else {
-        //             res.opname = "CMP";
-        //             res.description = `A - ${srcReg}`;
-        //         }
-        //     })
-
-        //     // ST, STI
-        //     .with(P.string.regex(/^(1[10#]|00)##.$/), () => {
-        //         const immFlag = op[0] == "0";
-        //         const a = this.reg.a;
-        //         let ri: t5;
-        //         if (immFlag) {
-        //             const imm = getByT5(this.memory.inst, this.pc + 1);
-        //             ri = BT.strToInt(imm);
-        //         }
-        //         else {
-        //             ri = this.getReg(op[1] as btChar);
-        //         }
-
-        //         // address 121 は MMIO
-        //         if (ri == 121) {
-        //             this.output(a);
-        //         }
-        //         else {
-        //             setByT5(this.memory.heap, ri, a);
-        //         }
-
-        //         if (immFlag) {
-        //             this.pc += 2;
-        //         }
-        //         else {
-        //             this.pc += 1;
-        //         }
-
-        //         // info
-        //         const srcReg = btCharToReg(op[1]);
-        //         if (immFlag) {
-        //             res.opname = "STI";
-        //             res.description = `mem[${ri}] = A`;
-        //         }
-        //         else {
-        //             res.opname = "ST";
-        //             res.description = `mem[${srcReg}] = A`;
-        //         }
-        //     })
-
-        //     // OP1命令
-        //     .with(P.string.regex(/^01[10#].[10#]$/), () => {
-        //         const a = this.reg.a;
-
-        //         // タプル化する関数
-        //         const t: (s: string, v: number) => [string, number]
-        //             = (s, v) => [s, v];
-        //         const [opname, v] = match(op[2] as btChar)
-        //             .with("1", () => t("SL", ALU.sl(a)))
-        //             .with("0", () => t("NOT", ALU.not(a)))
-        //             .with("#", () => t("SR", ALU.sr(a)))
-        //             .exhaustive();
-
-        //         this.setReg(op[4] as btChar, v);
-        //         this.sign = v > 0 ? "1" : v == 0 ? "0" : "#";
-        //         this.pc += 1;
-
-        //         // info
-        //         const destReg = btCharToReg(op[4]);
-        //         res.opname = opname;
-        //         if (opname == "SL") {
-        //             res.description = `${destReg} = A << 1`;
-        //         }
-        //         else if (opname == "NOT") {
-        //             res.description = `${destReg} = ~A`;
-        //         }
-        //         else {
-        //             res.description = `${destReg} = A >> 1`;
-        //         }
-        //     })
-
-        //     // PUSH
-        //     .with(P.string.regex(/^0#1..$/), () => {
-        //         setByT5(this.memory.stack, this.sp, this.reg.a);
-        //         this.sp += 1;
-
-        //         this.pc += 1;
-
-        //         // info
-        //         res.opname = "PUSH";
-        //         res.description = "PUSH(A)";
-        //     })
-
-        //     // POP
-        //     .with(P.string.regex(/^0##.[10#]$/), () => {
-        //         this.sp -= 1;
-        //         const v = getByT5(this.memory.stack, this.sp);
-
-        //         this.setReg(op[4] as btChar, v);
-        //         this.pc += 1;
-
-        //         // info
-        //         res.opname = "POP";
-        //         const destReg = btCharToReg(op[4]);
-        //         res.description = `${destReg} = POP()`;
-        //     })
-
-        //     // J
-        //     .with(P.string.regex(/^#.11.$/), () => {
-        //         const imm = getByT5(this.memory.inst, this.pc + 1);
-        //         const imm_n = BT.strToInt(imm);
-        //         this.pc = imm_n;
-
-        //         // info
-        //         res.opname = "J";
-        //         res.description = `PC = ${imm_n}`;
-        //     })
-
-        //     // JC
-        //     .with(P.string.regex(/^#[10#]#1.$/), () => {
-        //         const imm = getByT5(this.memory.inst, this.pc + 1);
-        //         const imm_n = BT.strToInt(imm);
-
-        //         if (this.sign === op[1]) {  // 条件成立
-        //             this.pc = imm_n;
-        //         }
-        //         else {
-        //             this.pc += 2;
-        //         }
-
-        //         // info
-        //         res.opname = (op[1] === "1") ? "JP" :
-        //             (op[1] === "0") ? "JZ" : "JN";
-        //         res.description = `if (sign == ${op[1]}) PC = ${imm_n}`;
-        //     })
-
-        //     // Call
-        //     .with(P.string.regex(/^#.10.$/), () => {
-        //         const imm = getByT5(this.memory.inst, this.pc + 1);
-        //         const imm_n = BT.strToInt(imm);
-        //         setByT5(this.memory.stack, this.sp, this.pc + 2);
-        //         this.sp += 1;
-
-        //         this.pc = imm_n;
-
-        //         // info
-        //         res.opname = "CALL";
-        //         res.description = `PUSH(PC+2); PC = ${imm_n}`;
-        //     })
-
-        //     // Ret
-        //     .with(P.string.regex(/^#.#0.$/), () => {
-        //         this.sp -= 1;
-        //         const v = getByT5(this.memory.stack, this.sp);
-
-        //         this.pc = v;
-
-        //         // info
-        //         res.opname = "RET";
-        //         res.description = `PC = POP()`;
-        //     })
-
-        //     // Halt
-        //     .with(P.string.regex(/^#####$/), () => {
-        //         res.opname = "HALT";
-        //         res.description = "HALT";
-        //     })
-
-        //     .otherwise(() => {
-        //         throw Error(`Invalid opcode ${op}`);
-        //     });
-
-        // res.snap = this.snap();
-        // return res;
+                        this.state.sp += 2;
+                        this.state.pc = page * 243 + offset;
+                        this.state.carry = carry;
+                        this.state.sign = sign;
+                    })
+                    .otherwise(invlaidValue);
+            })
+            .exhaustive();
     }
 }
 
