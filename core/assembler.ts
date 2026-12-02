@@ -102,7 +102,7 @@ function readline(
   //引数の処理
   try {
     const inst = isa[mnemonic];
-    const res = match(inst.opType)
+    const res = match(inst.argType)
       .with("DR", () => {
         const d = readRegister(args[0]);
         const r = readRegister(args[1]);

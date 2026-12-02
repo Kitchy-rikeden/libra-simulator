@@ -1,119 +1,253 @@
-type opType_t = "DR" | "DI" | "D" | "R" | "I" | "L" | "N";
-
-type isa_t = {
-  [key: string]: {
-    opType: opType_t
+export type ArgType = "A" | "R" | "C" | "J" | "I2" | "I3" | "I5" | "I8" | "";
+export type OpInfo = {
+    argType: ArgType
     opcode: string
-  }
+    carryUpdate: boolean
+    signUpdate: boolean
+};
+type Isa = {
+    [key: string]: OpInfo
 };
 
-export const isa: isa_t = {
-  AND: {
-    opType: "DR",
-    opcode: "1r11d",
-  },
-  OR: {
-    opType: "DR",
-    opcode: "1r1#d",
-  },
-  ADD: {
-    opType: "DR",
-    opcode: "1r01d",
-  },
-  MOV: {
-    opType: "DR",
-    opcode: "1r00d",
-  },
-  SUB: {
-    opType: "DR",
-    opcode: "1r0#d",
-  },
-  LD: {
-    opType: "DR",
-    opcode: "1r#1d",
-  },
-  CMP: {
-    opType: "R",
-    opcode: "1r#00",
-  },
-  ST: {
-    opType: "R",
-    opcode: "1r##0",
-  },
-  SL: {
-    opType: "D",
-    opcode: "0110d",
-  },
-  NOT: {
-    opType: "D",
-    opcode: "0100d",
-  },
-  SR: {
-    opType: "D",
-    opcode: "01#0d",
-  },
-  ANDI: {
-    opType: "DI",
-    opcode: "0011d",
-  },
-  ORI: {
-    opType: "DI",
-    opcode: "001#d",
-  },
-  ADDI: {
-    opType: "DI",
-    opcode: "0001d",
-  },
-  MOVI: {
-    opType: "DI",
-    opcode: "0000d",
-  },
-  LDI: {
-    opType: "DI",
-    opcode: "00#1d",
-  },
-  CMPI: {
-    opType: "I",
-    opcode: "00#00",
-  },
-  STI: {
-    opType: "I",
-    opcode: "00##0",
-  },
-  PUSH: {
-    opType: "N",
-    opcode: "0#100",
-  },
-  POP: {
-    opType: "D",
-    opcode: "0##0d",
-  },
-  J: {
-    opType: "L",
-    opcode: "#0110",
-  },
-  JP: {
-    opType: "L",
-    opcode: "#1#10",
-  },
-  JZ: {
-    opType: "L",
-    opcode: "#0#10",
-  },
-  JN: {
-    opType: "L",
-    opcode: "###10",
-  },
-  CALL: {
-    opType: "L",
-    opcode: "#0100",
-  },
-  RET: {
-    opType: "N",
-    opcode: "#0#00",
-  },
-  HALT: {
-    opType: "N",
-    opcode: "#####",
-  },
+export const isa: Isa = {
+    LD: {
+        argType: "A",
+        opcode: "111..",
+        carryUpdate: false,
+        signUpdate: false,
+    },
+    LDZ: {
+        argType: "I2",
+        opcode: "110..",
+        carryUpdate: false,
+        signUpdate: false,
+    },
+    LDS: {
+        argType: "I2",
+        opcode: "11#..",
+        carryUpdate: false,
+        signUpdate: false,
+    },
+    GETDP: {
+        argType: "",
+        opcode: "10111",
+        carryUpdate: false,
+        signUpdate: false,
+    },
+    GETC: {
+        argType: "",
+        opcode: "10110",
+        carryUpdate: false,
+        signUpdate: false,
+    },
+    GETS: {
+        argType: "",
+        opcode: "1011#",
+        carryUpdate: false,
+        signUpdate: false,
+    },
+    INC: {
+        argType: "R",
+        opcode: "1010.",
+        carryUpdate: false,
+        signUpdate: true,
+    },
+    EI: {
+        argType: "",
+        opcode: "101#1",
+        carryUpdate: false,
+        signUpdate: false,
+    },
+    INT: {
+        argType: "",
+        opcode: "101#0",
+        carryUpdate: false,
+        signUpdate: false,
+    },
+    DI: {
+        argType: "",
+        opcode: "101##",
+        carryUpdate: false,
+        signUpdate: false,
+    },
+    IN: {
+        argType: "I2",
+        opcode: "100..",
+        carryUpdate: false,
+        signUpdate: false,
+    },
+    JR: {
+        argType: "I2",
+        opcode: "10#..",
+        carryUpdate: false,
+        signUpdate: false,
+    },
+    JA: {
+        argType: "J",
+        opcode: "1#...",
+        carryUpdate: false,
+        signUpdate: false,
+    },
+    AND: {
+        argType: "A",
+        opcode: "011..",
+        carryUpdate: false,
+        signUpdate: false,
+    },
+    MSK: {
+        argType: "A",
+        opcode: "010..",
+        carryUpdate: false,
+        signUpdate: true,
+    },
+    OR: {
+        argType: "A",
+        opcode: "01#..",
+        carryUpdate: false,
+        signUpdate: true,
+    },
+    ADD: {
+        argType: "A",
+        opcode: "001..",
+        carryUpdate: true,
+        signUpdate: true,
+    },
+    SHL: {
+        argType: "I2",
+        opcode: "000..",
+        carryUpdate: false,
+        signUpdate: true,
+    },
+    ADC: {
+        argType: "A",
+        opcode: "00#..",
+        carryUpdate: true,
+        signUpdate: true,
+    },
+    SUB: {
+        argType: "A",
+        opcode: "0#1..",
+        carryUpdate: true,
+        signUpdate: true,
+    },
+    CMP: {
+        argType: "A",
+        opcode: "0#0..",
+        carryUpdate: false,
+        signUpdate: true,
+    },
+    SBC: {
+        argType: "A",
+        opcode: "0##..",
+        carryUpdate: true,
+        signUpdate: true,
+    },
+    ST: {
+        argType: "A",
+        opcode: "#11..",
+        carryUpdate: false,
+        signUpdate: false,
+    },
+    STZ: {
+        argType: "I2",
+        opcode: "#10..",
+        carryUpdate: false,
+        signUpdate: false,
+    },
+    STS: {
+        argType: "I2",
+        opcode: "#1#..",
+        carryUpdate: false,
+        signUpdate: false,
+    },
+    SETDP: {
+        argType: "",
+        opcode: "#0111",
+        carryUpdate: false,
+        signUpdate: false,
+    },
+    SETC: {
+        argType: "",
+        opcode: "#0110",
+        carryUpdate: false,
+        signUpdate: false,
+    },
+    SETS: {
+        argType: "",
+        opcode: "#011#",
+        carryUpdate: false,
+        signUpdate: false,
+    },
+    DEC: {
+        argType: "R",
+        opcode: "#010.",
+        carryUpdate: false,
+        signUpdate: true,
+    },
+    LDP: {
+        argType: "I5",
+        opcode: "#01#1",
+        carryUpdate: false,
+        signUpdate: false,
+    },
+    WFI: {
+        argType: "",
+        opcode: "#01#0",
+        carryUpdate: false,
+        signUpdate: false,
+    },
+    OUT: {
+        argType: "I2",
+        opcode: "#00..",
+        carryUpdate: false,
+        signUpdate: false,
+    },
+    NOT: {
+        argType: "",
+        opcode: "#0#11",
+        carryUpdate: false,
+        signUpdate: false,
+    },
+    CALA: {
+        argType: "I8",
+        opcode: "#0#10",
+        carryUpdate: false,
+        signUpdate: false,
+    },
+    CALP: {
+        argType: "I5",
+        opcode: "#0#1#",
+        carryUpdate: false,
+        signUpdate: false,
+    },
+    ADDSP: {
+        argType: "I5",
+        opcode: "#0#01",
+        carryUpdate: false,
+        signUpdate: false,
+    },
+    RET: {
+        argType: "",
+        opcode: "#0#00",
+        carryUpdate: false,
+        signUpdate: false,
+    },
+    IRET: {
+        argType: "",
+        opcode: "#0#0#",
+        carryUpdate: false,
+        signUpdate: false,
+    },
+    BS: {
+        argType: "C",
+        opcode: "#0##.",
+        carryUpdate: false,
+        signUpdate: false,
+    },
+    BNZ: {
+        argType: "I3",
+        opcode: "##...",
+        carryUpdate: false,
+        signUpdate: false,
+    },
 } as const;
