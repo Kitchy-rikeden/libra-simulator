@@ -2,11 +2,12 @@ import { match } from "ts-pattern";
 import { balancedDiv, BalancedTernary as BT } from "./balanced_ternary";
 import { OpInfo, isa } from "./isa";
 
-type t1 = number;
-type t2 = number;
-type t3 = number;
-type t5 = number;
-type t8 = number;
+export type t1 = number;
+export type t2 = number;
+export type t3 = number;
+export type t4 = number;
+export type t5 = number;
+export type t8 = number;
 type State = {
     pc: t8,
     sp: t8,

@@ -1,63 +1,125 @@
-import { isa } from "./isa";
 import { match } from "ts-pattern";
+import { balancedDiv, BalancedTernary as BT } from "./balanced_ternary";
+import { isa } from "./isa";
+import { t1, t3, t4, t5 } from "./simulator";
 
-function balanceDiv3(a: number): [number, number] {
-  let m = Math.floor(a / 3);
-  let r = a - m * 3;
-  if (r == 2) {
-    m += 1;
-    r = -1;
-  }
+type Register = "A" | "B" | "C";
 
-  return [m, r];
-}
+type Operand =
+  | { kind: "register"; reg: Register }
+  | { kind: "shortImmediate"; value: t1 }
+  | { kind: "immediate"; value: t5 }
+  | { kind: "address"; offset: t5 }
+  | { kind: "stack"; offset: t4 }
+  | { kind: "indirect"; reg: Register; increment: "+" | "" | "-" }
+  | { kind: "fullAddress"; page: t3; offset: t5 }
+  | { kind: "label"; name: string }
+  | undefined
+  ;
 
-function numberToTernary(n: number, digits: number): string {
-  const max = Math.floor(Math.pow(3, digits) / 2);
+type AsmInst = {
+  mnemonic: string;
+  operand: Operand;
+  length: number;
+  offset: number;
+};
+
+// function numberToTernary(n: number, digits: number): string {
+//   const max = Math.floor(Math.pow(3, digits) / 2);
+//   if (n < -max || max < n) {
+//     throw Error("number out of ternary range");
+//   }
+
+//   let res: string = "";
+//   for (let i = 0; i < digits; i++) {
+//     const [m, r] = balancedDiv(n, 3);
+//     switch (r) {
+//       case 1:
+//         res = "1" + res;
+//         break;
+//       case 0:
+//         res = "0" + res;
+//         break;
+//       case -1:
+//         res = "#" + res;
+//         break;
+//     }
+//     n = m;
+//   }
+//   return res;
+// }
+
+function rangeCheck(x: number, n: number): number {
+  const max = Math.floor(Math.pow(3, n) / 2);
   if (n < -max || max < n) {
     throw Error("number out of ternary range");
   }
+  return x;
+}
 
-  let res: string = "";
-  for (let i = 0; i < digits; i++) {
-    const [m, r] = balanceDiv3(n);
-    switch (r) {
-      case 1:
-        res = "1" + res;
-        break;
-      case 0:
-        res = "0" + res;
-        break;
-      case -1:
-        res = "#" + res;
-        break;
+// function readRegister(exp: string): string {
+//   if (exp == "A") return "1";
+//   else if (exp == "B") return "0";
+//   else if (exp == "C") return "#";
+//   else throw Error("register error");
+// }
+
+// function readImmediate(exp: string): string {
+//   // 10進表記
+//   const n = Number(exp);
+//   if (!Number.isNaN(n)) {
+//     return numberToTernary(n, 5);
+//   }
+
+//   // 3進表記(0t...)
+//   const re = /^0T([10#]{5})$/;
+//   const match = re.exec(exp);
+//   if (match === null) {
+//     throw Error("immediate error");
+//   }
+//   return match[1];
+// }
+
+class Assembler {
+  insts: AsmInst[] = [];
+  labels = new Map<string, number>();
+  baseAddress: number;
+  program: string[];
+
+  constructor(program: string, base?: number) {
+    this.program = program.split("\n");
+
+    if (base === undefined) {
+      this.baseAddress = -12 * 243 - 121;
+    } else {
+      this.baseAddress = base;
     }
-    n = m;
-  }
-  return res;
-}
-
-function readRegister(exp: string): string {
-  if (exp == "A") return "1";
-  else if (exp == "B") return "0";
-  else if (exp == "C") return "#";
-  else throw Error("register error");
-}
-
-function readImmediate(exp: string): string {
-  // 10進表記
-  const n = Number(exp);
-  if (!Number.isNaN(n)) {
-    return numberToTernary(n, 5);
   }
 
-  // 3進表記(0t...)
-  const re = /^0T([10#]{5})$/;
-  const match = re.exec(exp);
-  if (match === null) {
-    throw Error("immediate error");
+  parse() {
+    while (this.program.length > 0) {
+      this.parseLine();
+    }
   }
-  return match[1];
+
+  parseLine(label?: string): void {
+    let line = this.program.shift();
+    if (line === undefined) {
+      throw new Error("Ill-formed program!");
+    }
+
+    //コメントの除去, 整形
+    line = line.split("//")[0].trim().toUpperCase();
+
+    // ラベル
+    if (line.endsWith(":")) {
+      const label = line.slice(0, -1);
+      return this.parseLine(label);
+    }
+
+    // 命令
+
+  }
 }
 
 function readline(

@@ -251,3 +251,5 @@ export const isa: Isa = {
         signUpdate: false,
     },
 } as const;
+
+export type PseudoOp = "J" | "CALL" | "BP" | "BZ" | "BN";
