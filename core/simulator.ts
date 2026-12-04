@@ -359,37 +359,40 @@ export class Core {
                 }
             })
             .with("J", () => {
-                match(op)
-                    .with("JA", () => {
-                        const page = BT.strToInt(inst.slice(2, 5));
-                        const offset = this.memory.get(this.state.pc + 1);
+                const imm1 = this.memory.get(this.state.pc + 1);
+                const imm1_bt = BT.intToStr(imm1, 5);
 
-                        this.state.pc = page * 243 + offset;
+                const [imm, words] = match(imm1_bt[0])
+                    .with("0", () => [imm1, 2])
+                    .with("#", () => {
+                        const imm2 = this.memory.get(this.state.pc + 2);
+                        const imm = BT.strToInt(imm1_bt.slice(2)) * 243 + imm2;
+                        return [imm, 3];
                     })
                     .otherwise(invlaidValue);
-            })
-            .with("B", () => {
-                const condition: t1 = BT.strToInt(inst[4]);
-                const offset = this.memory.get(this.state.pc + 1);
-                const pcAfterFetch = this.state.pc + 2;
+                const pcAfterFetch = this.state.pc + words;
                 this.state.pc = pcAfterFetch;
 
-                match(op)
-                    .with("BS", () => {
-                        const [page, _] = balancedDiv(pcAfterFetch, 243);
-
-                        if (this.state.sign == condition) {
-                            this.state.pc = page * 243 + offset;
-                        }
-                    })
+                const cond = match(op)
+                    .with("JMP", () => true)
+                    .with("BP", () => this.state.sign === 1)
+                    .with("BZ", () => this.state.sign === 0)
+                    .with("BN", () => this.state.sign === -1)
                     .otherwise(invlaidValue);
+
+                if (cond && words === 2) {
+                    this.state.pc = pcAfterFetch + imm;
+                }
+                else if (cond && words == 3) {
+                    this.state.pc = imm;
+                }
             })
             .with("I2", () => {
                 const imm: t2 = BT.strToInt(inst.slice(3, 5));
                 const pcAfterFetch = this.state.pc + 1;
                 this.state.pc = pcAfterFetch;
 
-                if (op === "JR") {
+                if (op === "JS") {
                     const pcAfterFetch = this.state.pc + 1;
                     this.state.pc = pcAfterFetch + imm;
                 } else {
@@ -448,14 +451,14 @@ export class Core {
                         const [_, page] = balancedDiv(imm, 27);
                         this.state.dp = page;
                     })
-                    .with("CALP", () => {
+                    .with("CAL", () => {
                         const [pc_h, pc_l] = balancedDiv(pcAfterFetch, 243);
                         const sp = this.state.sp;
 
                         this.memory.set(sp - 1, pc_l);
                         this.memory.set(sp - 2, pc_h);
                         this.state.sp -= 2;
-                        this.state.pc = pc_h * 243 + imm;
+                        this.state.pc = pcAfterFetch + imm;
                     })
                     .with("ADDSP", () => {
                         this.state.sp += imm;
@@ -469,7 +472,7 @@ export class Core {
                 this.state.pc = pcAfterFetch;
 
                 match(op)
-                    .with("CALA", () => {
+                    .with("CALD", () => {
                         const [pc_h, pc_l] = balancedDiv(pcAfterFetch, 243);
                         const sp = this.state.sp;
 

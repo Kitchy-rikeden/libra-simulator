@@ -1,4 +1,4 @@
-export type ArgType = "A" | "R" | "B" | "J" | "I2" | "I3" | "I5" | "I8" | "N";
+export type ArgType = "A" | "R" | "J" | "I2" | "I3" | "I5" | "I8" | "N";
 export type OpInfo = {
     argType: ArgType
     opcode: string
@@ -76,14 +76,14 @@ export const isa: Isa = {
         carryUpdate: false,
         signUpdate: false,
     },
-    JR: {
+    JS: {
         argType: "I2",
         opcode: "10#..",
         carryUpdate: false,
         signUpdate: false,
     },
-    JA: {
-        argType: "J",
+    CALD: {
+        argType: "I8",
         opcode: "1#...",
         carryUpdate: false,
         signUpdate: false,
@@ -208,14 +208,14 @@ export const isa: Isa = {
         carryUpdate: false,
         signUpdate: true,
     },
-    CALA: {
-        argType: "I8",
+    CAL: {
+        argType: "I5",
         opcode: "#0#10",
         carryUpdate: false,
         signUpdate: false,
     },
-    CALP: {
-        argType: "I5",
+    JMP: {
+        argType: "J",
         opcode: "#0#1#",
         carryUpdate: false,
         signUpdate: false,
@@ -238,9 +238,21 @@ export const isa: Isa = {
         carryUpdate: true,
         signUpdate: true,
     },
-    BS: {
-        argType: "B",
-        opcode: "#0##.",
+    BP: {
+        argType: "J",
+        opcode: "#0##1",
+        carryUpdate: false,
+        signUpdate: false,
+    },
+    BZ: {
+        argType: "J",
+        opcode: "#0##0",
+        carryUpdate: false,
+        signUpdate: false,
+    },
+    BN: {
+        argType: "J",
+        opcode: "#0###",
         carryUpdate: false,
         signUpdate: false,
     },
@@ -252,4 +264,4 @@ export const isa: Isa = {
     },
 } as const;
 
-export type PseudoOp = "J" | "CALL" | "BP" | "BZ" | "BN";
+export type PseudoOp = "J" | "C";
