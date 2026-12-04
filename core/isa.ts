@@ -264,4 +264,4 @@ export const isa: Isa = {
     },
 } as const;
 
-export type PseudoOp = "J" | "C";
+export type PseudoOp = "J" | "CALL";

@@ -28,19 +28,20 @@ START:
     LD 0t#10
     AND 3
     OR 1
-    MASK C
+    MSK C
     NOT
-    SHIFT 2
-    SHIFT -1
+    SHL 2
+    SHL -1
 
     // キャリー付き演算
     LD 0
+    ST [0]
     SETC
     LD 0t#100
     ADD 50
     ADC 1
     SUB 20
-    SUBC B
+    SBC B
 
     // ページレジスタ
     LD 3
@@ -95,7 +96,7 @@ START:
     IN 0
     OUT 1
     IN 4
-    OUT 8
+    OUT -4
 
     // 符号付き比較と分岐
     LD 0t#10
@@ -134,7 +135,7 @@ LOOP_END:
 
 END:
     WFI
-    JR END
+    J END
 
  // ==========================================
  // Subroutine

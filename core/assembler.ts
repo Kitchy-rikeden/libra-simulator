@@ -1,9 +1,26 @@
 import { match } from "ts-pattern";
 import { balancedDiv, BalancedTernary as BT } from "./balanced_ternary";
 import { isa } from "./isa";
-import { t1, t3, t4, t5 } from "./simulator";
+import { t1, t2, t3, t4, t5, t8 } from "./simulator";
 
 type Register = "A" | "B" | "C";
+
+type JumpRealization =
+  | { kind: "short"; value: t2 }
+  | { kind: "relative"; value: t4 }
+  | { kind: "absolute"; value: t8 }
+  ;
+
+type CallRealization =
+  | { kind: "relative"; value: t5 }
+  | { kind: "absolute"; value: t8 }
+  ;
+
+type BranchRealization =
+  | { kind: "short"; value: t3 }
+  | { kind: "relative"; value: t4 }
+  | { kind: "absolute"; value: t8 }
+  ;
 
 type Operand =
   | { kind: "register"; reg: Register }
@@ -13,7 +30,7 @@ type Operand =
   | { kind: "stack"; offset: t4 }
   | { kind: "indirect"; reg: Register; increment: "+" | "" | "-" }
   | { kind: "fullAddress"; page: t3; offset: t5 }
-  | { kind: "label"; name: string }
+  | { kind: "label"; name: string, real: JumpRealization | CallRealization | BranchRealization | undefined }
   | undefined
   ;
 
@@ -25,74 +42,24 @@ type AsmInst = {
 };
 
 type Token =
-  | { kind: "identifier"; val: string }
-  | { kind: "keyword"; val: "A" | "B" | "C" | "SP" }
-  | { kind: "punctuation"; val: ":" | "[" | "]" }
-  | { kind: "sign"; val: "+" | "-" }
-  | { kind: "literal"; val: number }
+  | { line: number, kind: "identifier"; val: string }
+  | { line: number, kind: "keyword"; val: "A" | "B" | "C" | "SP" }
+  | { line: number, kind: "punctuation"; val: ":" | "[" | "]" }
+  | { line: number, kind: "sign"; val: "+" | "-" }
+  | { line: number, kind: "literal"; val: number }
   ;
 
-// function numberToTernary(n: number, digits: number): string {
-//   const max = Math.floor(Math.pow(3, digits) / 2);
-//   if (n < -max || max < n) {
-//     throw Error("number out of ternary range");
-//   }
-
-//   let res: string = "";
-//   for (let i = 0; i < digits; i++) {
-//     const [m, r] = balancedDiv(n, 3);
-//     switch (r) {
-//       case 1:
-//         res = "1" + res;
-//         break;
-//       case 0:
-//         res = "0" + res;
-//         break;
-//       case -1:
-//         res = "#" + res;
-//         break;
-//     }
-//     n = m;
-//   }
-//   return res;
-// }
-
-function rangeCheck(x: number, n: number): number {
-  const max = Math.floor(Math.pow(3, n) / 2);
-  if (x < -max || max < x) {
-    throw Error("number out of ternary range");
-  }
-  return x;
-}
-
-// function readRegister(exp: string): string {
-//   if (exp == "A") return "1";
-//   else if (exp == "B") return "0";
-//   else if (exp == "C") return "#";
-//   else throw Error("register error");
-// }
-
-// function readImmediate(exp: string): string {
-//   // 10進表記
-//   const n = Number(exp);
-//   if (!Number.isNaN(n)) {
-//     return numberToTernary(n, 5);
-//   }
-
-//   // 3進表記(0t...)
-//   const re = /^0T([10#]{5})$/;
-//   const match = re.exec(exp);
-//   if (match === null) {
-//     throw Error("immediate error");
-//   }
-//   return match[1];
-// }
+type TokenRequirement =
+  | { kind: Token["kind"] }
+  | { val: Token["val"] }
+  ;
 
 export class Assembler {
   insts: AsmInst[] = [];
   labels = new Map<string, number>();
   baseAddress: number;
   tokens: Token[] = [];
+  lastToken: Token | undefined = undefined;
 
   constructor(program: string, base?: number) {
     if (base === undefined) {
@@ -104,30 +71,63 @@ export class Assembler {
     this.tokenize(program);
   }
 
+  rangeCheck(x: number, n: number, strict = false): boolean {
+    const max = Math.floor(Math.pow(3, n) / 2);
+    if (x < -max || max < x) {
+      if (strict) {
+        throw Error(`Out of range of ${n} digits at line ${this.lastToken?.line}`);
+      }
+      return false;
+    }
+    return true;
+  }
+
+  throwInvalidTokenError(token: Token): never {
+    throw new Error(`Invalid token at line ${token.line}: ${token.val}`);
+  }
+
   pushToken(s: string, line: number): void {
     if (s === "") return;
     else if (s === "A" || s === "B" || s === "C" || s === "SP") {
-      this.tokens.push({ kind: "keyword", val: s });
+      this.tokens.push({ line, kind: "keyword", val: s });
     }
     else if (s === ":" || s === "[" || s === "]") {
-      this.tokens.push({ kind: "punctuation", val: s });
+      this.tokens.push({ line, kind: "punctuation", val: s });
     }
     else if (s === "+" || s === "-") {
-      this.tokens.push({ kind: "sign", val: s });
+      this.tokens.push({ line, kind: "sign", val: s });
     }
     else if (s.match(/^0t[01#]+$/)) {
       const v = BT.strToInt(s.slice(2));
-      this.tokens.push({ kind: "literal", val: v });
+      this.tokens.push({ line, kind: "literal", val: v });
     }
     else if (s.match(/^\d+$/)) {
-      this.tokens.push({ kind: "literal", val: Number(s) });
+      this.tokens.push({ line, kind: "literal", val: Number(s) });
     }
-    else if (s.match(/^[A-Z_]\w*$/)) {
-      this.tokens.push({ kind: "identifier", val: s });
+    else if (s.match(/^[a-zA-Z_]\w*$/)) {
+      this.tokens.push({ line, kind: "identifier", val: s });
     }
     else {
       throw new Error(`Invalid token at line ${line}: ${s}`);
     }
+  }
+
+  getToken(req?: TokenRequirement): Token {
+    const token = this.tokens.shift();
+    if (token === undefined) {
+      throw new Error("Token is empty!");
+    }
+
+    if (req !== undefined) {
+      if ("kind" in req && token.kind !== req.kind) {
+        this.throwInvalidTokenError(token);
+      }
+      if ("val" in req && token.val !== req.val) {
+        this.throwInvalidTokenError(token);
+      }
+    }
+    this.lastToken = token;
+    return token;
   }
 
   tokenize(program: string): void {
@@ -169,148 +169,229 @@ export class Assembler {
     this.pushToken(buf, line);
   }
 
-  // parse() {
-  //   while (this.tokens.length > 0) {
-  //     this.parseLine();
-  //   }
-  // }
+  readIdentifier(): string {
+    const token = this.getToken({ kind: "identifier" });
+    return token.val as string;
+  }
 
-  // parseLine(label?: string): void {
-  //   let line = this.program.shift();
-  //   if (line === undefined) {
-  //     throw new Error("Ill-formed program!");
-  //   }
+  // 数値を読めたら読む. 失敗した場合は undefined を返す.
+  tryReadImmediate(): number | undefined {
+    let x = undefined;
+    const token = this.tokens[0];
+    if (token?.kind === "literal") {
+      this.getToken();
+      x = token.val;
+    }
+    else if (token?.kind === "sign") {
+      const next_token = this.tokens[1];
 
-  //   //コメントの除去, 整形
-  //   line = line.split("//")[0].trim().toUpperCase();
+      if (next_token?.kind === "literal") {
+        x = next_token.val;
+        this.getToken();
+        this.getToken();
 
-  //   // ラベル
-  //   if (line.endsWith(":")) {
-  //     const label = line.slice(0, -1);
-  //     return this.parseLine(label);
-  //   }
+        if (token.val === "-") {
+          x *= -1;
+        }
+      }
+    }
+    return x;
+  }
 
-  //   // 命令
+  readImmediate(n: number): number {
+    const x = this.tryReadImmediate();
+    if (x === undefined) {
+      this.throwInvalidTokenError(this.tokens[0]);
+    }
+    this.rangeCheck(x, n, true);
+    return x;
+  }
 
-  // }
+  readRegister(): Register {
+    const token = this.getToken();
+    if (token.kind !== "keyword" || token.val === "SP") {
+      this.throwInvalidTokenError(token);
+    }
+    return token.val;
+  }
+
+  readAOperand(): Operand {
+    const imm = this.tryReadImmediate();
+    // 1 trit/ 5 trit 即値
+    if (imm !== undefined) {
+      if (this.rangeCheck(imm, 1)) {
+        return { kind: "shortImmediate", value: imm };
+      }
+      else {
+        this.rangeCheck(imm, 5, true);
+        return { kind: "immediate", value: imm };
+      }
+    }
+    else {
+      const token = this.getToken();
+      if (token.kind === "keyword") {
+
+        // SP相対
+        if (token.val === "SP") {
+          const t1 = this.getToken({ val: "[" });
+          const imm = this.readImmediate(4);
+          const t2 = this.getToken({ val: "]" });
+          return { kind: "stack", offset: imm };
+        }
+        // レジスタ
+        else {
+          return { kind: "register", reg: token.val };
+        }
+      }
+      else if (token?.val === "[") {
+        const imm1 = this.tryReadImmediate();
+
+        if (typeof (imm1) === "number") {
+          const t1 = this.getToken();
+
+          // アドレス
+          if (t1.val === "]") {
+            this.rangeCheck(imm1, 5, true);
+            return { kind: "address", offset: imm1 };
+          }
+          // 8 trit アドレス
+          else if (t1.val === ":") {
+            this.rangeCheck(imm1, 3, true);
+            const imm2 = this.readImmediate(5);
+            const t2 = this.getToken({ val: "]" });
+            return { kind: "fullAddress", page: imm1, offset: imm2 };
+          }
+          else {
+            this.throwInvalidTokenError(t1);
+          }
+        }
+        // レジスタ間接
+        else {
+          const reg = this.readRegister();
+          const t1 = this.getToken();
+          if (t1?.val === "]") {
+            return { kind: "indirect", reg, increment: "" };
+          }
+          else if (t1?.kind === "sign") {
+            const t2 = this.getToken({ val: "]" })
+            return { kind: "indirect", reg, increment: t1.val };
+          }
+          else {
+            this.throwInvalidTokenError(t1);
+          }
+        }
+      }
+      else {
+        this.throwInvalidTokenError(token);
+      }
+    }
+  }
+
+  parse() {
+    let offset = 0;
+    while (this.tokens.length > 0) {
+      const token = this.tokens[0];
+      const next_token = this.tokens[1];
+
+      // ラベル
+      if (token.kind === "identifier" && next_token?.val === ":") {
+        const label = token.val;
+        if (this.labels.has(label)) {
+          throw new Error(`Duplicated label: ${label}`);
+        }
+        this.labels.set(label, this.insts.length);
+
+        this.getToken();
+        this.getToken();
+        continue;
+      }
+
+      // 命令
+      const op = this.readIdentifier();
+      let operand: Operand;
+      let length: number;
+
+      // ラベル命令
+      if (["J", "BNZ"].includes(op)) {
+        const name = this.readIdentifier();
+        operand = { kind: "label", name, real: undefined };
+        length = 1;
+      }
+      else if (["CALL", "CAL", "CALD", "JMP", "BP", "BZ", "BN"].includes(op)) {
+        const name = this.readIdentifier();
+        operand = { kind: "label", name, real: undefined };
+        length = 2;
+      }
+      // その他命令
+      else {
+        const opInfo = isa[op];
+        if (opInfo === undefined) {
+          throw new Error(`Invalid mnemonic: ${op}`);
+        }
+
+        const ty = opInfo.argType;
+        [operand, length] = match(ty).returnType<[Operand, number]>()
+          .with("A", () => {
+            const operand = this.readAOperand();
+            const length = match(operand?.kind)
+              .with("shortImmediate", () => 1)
+              .with("register", () => 1)
+              .with("immediate", () => 2)
+              .with("address", () => 2)
+              .with("indirect", () => 2)
+              .with("stack", () => 2)
+              .with("fullAddress", () => 3)
+              .otherwise(() => { throw new Error() })
+
+            if (op === "ST" && (operand?.kind === "shortImmediate" || operand?.kind === "immediate")) {
+              throw new Error(`Invalid Operand for ST at line ${this.lastToken?.line}`);
+            }
+            return [operand, length];
+          })
+          .with("R", () => {
+            const reg = this.readRegister();
+            const operand: Operand = { kind: "register", reg };
+            const length = 1;
+            return [operand, length];
+          })
+          .with("J", () => {
+            throw new Error("unreachable");
+          })
+          .with("I2", () => {
+            const value = this.readImmediate(2);
+            const operand: Operand = { kind: "immediate", value };
+            const length = 1;
+            return [operand, length];
+          })
+          .with("I3", () => {
+            throw new Error("unreachable");
+          })
+          .with("I5", () => {
+            const value = this.readImmediate(5);
+            const operand: Operand = { kind: "immediate", value };
+            const length = 2;
+            return [operand, length];
+          })
+          .with("I8", () => {
+            throw new Error("unreachable");
+          })
+          .with("N", () => {
+            const operand: Operand = undefined;
+            const length = 1;
+            return [operand, length];
+          })
+          .exhaustive();
+      }
+
+      const inst: AsmInst = {
+        mnemonic: op,
+        operand,
+        length,
+        offset,
+      };
+      this.insts.push(inst);
+
+      offset += length;
+    }
+  }
 }
-
-// function readline(
-//   line: string,
-//   linenNmber: number
-// ): { res: string[], label: string | null } {
-//   //コメントの除去, 整形
-//   line = line.split("//")[0].trim().toUpperCase();
-
-//   if (line.length == 0) {
-//     return {
-//       res: [],
-//       label: null,
-//     };
-//   }
-
-//   //ラベル
-//   const labelRe = /^([A-Z]\w*):/g;
-//   const labelRes = labelRe.exec(line);
-//   const label = labelRes !== null ? labelRes[1] : null;
-//   line = line.substring(labelRe.lastIndex).trim();
-
-//   if (line.length == 0) {
-//     return {
-//       res: [],
-//       label: label,
-//     };
-//   }
-
-//   //ニーモニック
-//   const mnemonicRe = /^([A-Z]\w*)/g;
-//   const mnemonicRes = mnemonicRe.exec(line);
-//   if (mnemonicRes === null) {
-//     throw Error(`mnemonic error in line ${linenNmber}`);
-//   }
-//   const mnemonic = mnemonicRes[0];
-//   line = line.substring(mnemonicRe.lastIndex);
-
-//   //引数
-//   const args = line.split(",").map((s) => s.trim());
-
-//   //引数の処理
-//   try {
-//     const inst = isa[mnemonic];
-//     const res = match(inst.argType)
-//       .with("DR", () => {
-//         const d = readRegister(args[0]);
-//         const r = readRegister(args[1]);
-//         const opcode = inst.opcode.replace("d", d).replace("r", r);
-//         return [opcode];
-//       })
-//       .with("DI", () => {
-//         const d = readRegister(args[0]);
-//         const opcode = inst.opcode.replace("d", d);
-//         const imm = readImmediate(args[1]);
-//         return [opcode, imm];
-//       })
-//       .with("D", () => {
-//         const d = readRegister(args[0]);
-//         const opcode = inst.opcode.replace("d", d);
-//         return [opcode];
-//       })
-//       .with("R", () => {
-//         const r = readRegister(args[0]);
-//         const opcode = inst.opcode.replace("r", r);
-//         return [opcode];
-//       })
-//       .with("I", () => {
-//         const imm = readImmediate(args[0]);
-//         return [inst.opcode, imm];
-//       })
-//       .with("L", () => {
-//         const label = args[0];
-//         return [inst.opcode, label];
-//       })
-//       .with("N", () => {
-//         return [inst.opcode];
-//       })
-//       .exhaustive();
-
-//     return {
-//       res: res,
-//       label: label,
-//     };
-//   }
-//   catch (error) {
-//     throw Error(`error in line ${linenNmber}. \nmessage: ${error}`);
-//   }
-// }
-
-// export function assemble(text: string): string[] {
-//   const lines = text.split("\n");
-
-//   // 各行を処理, ラベルの収集
-//   let result: string[] = [];
-//   const labelMap = new Map<string, number>();
-//   for (let i = 0; i < lines.length; i++) {
-//     const res = readline(lines[i], i + 1);
-//     if (res.label !== null) {
-//       labelMap.set(res.label, result.length - 121); //プログラムは-121から並べると仮定
-//     }
-//     result.push(...res.res);
-//   }
-
-//   if (result.length > 243) {
-//     throw Error(`Program is too long! size: ${result.length}, max: 243`);
-//   }
-//   // ラベルを即値に置き換え
-//   for (let i = 0; i < result.length; i++) {
-//     if ("10#".includes(result[i][0])) {
-//       continue;
-//     }
-//     const pos = labelMap.get(result[i]);
-//     if (pos === undefined) {
-//       throw Error(`Undefined label "${result[i]}".`);
-//     }
-//     result[i] = numberToTernary(pos, 5);
-//   }
-
-//   return result;
-// }
