@@ -394,4 +394,29 @@ export class Assembler {
       offset += length;
     }
   }
+
+  jumpDistance(idx: number, dest: string): number {
+    const from = this.insts[idx].offset + this.insts[idx].length;
+    const to = this.insts[this.labels.get(dest) as number].offset;
+    return to - from;
+  }
+
+  relaxation(): boolean {
+    for (let i = 0; i < this.insts.length; i++) {
+      const inst = this.insts[i];
+      const operand = inst.operand;
+
+      if (inst.offset != offset) {
+        updated = true;
+        inst.offset = offset;
+      }
+
+      if (operand?.kind === "label") {
+
+        if (inst.mnemonic === "J") {
+          const distance = this.jumpDistance(i, operand.name);
+        }
+      }
+    }
+  }
 }
