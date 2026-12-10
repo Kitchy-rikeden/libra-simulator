@@ -451,15 +451,6 @@ export class Core {
                         const [_, page] = balancedDiv(imm, 27);
                         this.state.dp = page;
                     })
-                    .with("CAL", () => {
-                        const [pc_h, pc_l] = balancedDiv(pcAfterFetch, 243);
-                        const sp = this.state.sp;
-
-                        this.memory.set(sp - 1, pc_l);
-                        this.memory.set(sp - 2, pc_h);
-                        this.state.sp -= 2;
-                        this.state.pc = pcAfterFetch + imm;
-                    })
                     .with("ADDSP", () => {
                         this.state.sp += imm;
                     })
@@ -472,7 +463,7 @@ export class Core {
                 this.state.pc = pcAfterFetch;
 
                 match(op)
-                    .with("CALD", () => {
+                    .with("CALL", () => {
                         const [pc_h, pc_l] = balancedDiv(pcAfterFetch, 243);
                         const sp = this.state.sp;
 
@@ -512,7 +503,6 @@ export class Core {
                         const [_, s] = balancedDiv(this.getReg(1), 3);
                         this.state.carry = s;
                     })
-                    .with("WFI", () => { })  // interrupt not supported
                     .with("NOT", () => {
                         const { res, sign } = alu.not(this.getReg(1));
                         this.setReg(1, res);
@@ -520,6 +510,7 @@ export class Core {
                             this.state.sign = sign;
                         }
                     })
+                    .with("WFI", () => { })  // interrupt not supported
                     .with("RET", () => {
                         const sp = this.state.sp;
                         const [_, page] = balancedDiv(this.memory.get(sp), 27);

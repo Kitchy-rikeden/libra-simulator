@@ -82,7 +82,7 @@ export const isa: Isa = {
         carryUpdate: false,
         signUpdate: false,
     },
-    CALD: {
+    CALL: {
         argType: "I8",
         opcode: "1#...",
         carryUpdate: false,
@@ -190,6 +190,12 @@ export const isa: Isa = {
         carryUpdate: false,
         signUpdate: false,
     },
+    NOT: {
+        argType: "N",
+        opcode: "#01##",
+        carryUpdate: false,
+        signUpdate: true,
+    },
     WFI: {
         argType: "N",
         opcode: "#01#0",
@@ -199,18 +205,6 @@ export const isa: Isa = {
     OUT: {
         argType: "I2",
         opcode: "#00..",
-        carryUpdate: false,
-        signUpdate: false,
-    },
-    NOT: {
-        argType: "N",
-        opcode: "#0#11",
-        carryUpdate: false,
-        signUpdate: true,
-    },
-    CAL: {
-        argType: "I5",
-        opcode: "#0#10",
         carryUpdate: false,
         signUpdate: false,
     },
@@ -264,4 +258,4 @@ export const isa: Isa = {
     },
 } as const;
 
-export type PseudoOp = "J" | "CALL";
+export type PseudoOp = "J";
