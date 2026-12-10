@@ -6,20 +6,20 @@ import { t1, t2, t3, t4, t5, t8 } from "./simulator";
 type Register = "A" | "B" | "C";
 
 type JumpRealization =
-  | { kind: "short"; value: t2 }
-  | { kind: "relative"; value: t4 }
-  | { kind: "absolute"; value: t8 }
+  | { len: 1, kind: "short"; value: t2 }
+  | { len: 2, kind: "relative"; value: t4 }
+  | { len: 3, kind: "absolute"; value: t8 }
   ;
 
 type CallRealization =
-  | { kind: "relative"; value: t5 }
-  | { kind: "absolute"; value: t8 }
+  | { len: 2, kind: "relative"; value: t5 }
+  | { len: 2, kind: "absolute"; value: t8 }
   ;
 
 type BranchRealization =
-  | { kind: "short"; value: t3 }
-  | { kind: "relative"; value: t4 }
-  | { kind: "absolute"; value: t8 }
+  | { len: 1, kind: "short"; value: t3 }
+  | { len: 2, kind: "relative"; value: t4 }
+  | { len: 3, kind: "absolute"; value: t8 }
   ;
 
 type Operand =
@@ -395,28 +395,47 @@ export class Assembler {
     }
   }
 
-  jumpDistance(idx: number, dest: string): number {
-    const from = this.insts[idx].offset + this.insts[idx].length;
-    const to = this.insts[this.labels.get(dest) as number].offset;
-    return to - from;
+  jumpDistance(inst: AsmInst, dest: string): { distance: number, address: number } {
+    const targetInst = this.insts[this.labels.get(dest) as number];
+
+    const distance = targetInst.offset - (inst.offset + inst.length);
+    const address = this.baseAddress
   }
 
+  upcastJumpRealization(real: JumpRealization, target: string): JumpRealization {
+    if (real.kind == "short") {
+      return { level: 2, kind: "relative", value: real.value };
+    }
+    else if (real.kind == "relative") {
+      const targetOffset = this.labels.get(target) as number;
+      const address = this.baseAddress + 
+      return { level: 3, kind: "absolute", value: }
+    }
+  }
+
+  // ラベル命令の更新 -> オフセットの更新を収束するまで繰り返す.
   relaxation(): boolean {
+    // ラベル命令更新ループ
     for (let i = 0; i < this.insts.length; i++) {
       const inst = this.insts[i];
       const operand = inst.operand;
 
-      if (inst.offset != offset) {
-        updated = true;
-        inst.offset = offset;
+      if (operand?.kind !== "label") {
+        continue;
       }
 
-      if (operand?.kind === "label") {
+      if (inst.mnemonic === "J") {
+        const distance = this.jumpDistance(inst, operand.name);
+        let real: JumpRealization;
 
-        if (inst.mnemonic === "J") {
-          const distance = this.jumpDistance(i, operand.name);
+        if (this.rangeCheck(distance, 2)) {
+          real = { kind: "short", value: distance };
+        }
+        else if (this.rangeCheck(distance, 4)) {
+          real = { kind: "relative", value: distance };
         }
       }
+
     }
   }
 }
