@@ -32,7 +32,7 @@ function invalidBTChar(): never {
     throw new Error("invalid BT character!")
 }
 
-function invlaidValue(): never {
+function invalidValue(): never {
     throw new Error("invalid value!")
 }
 
@@ -273,13 +273,13 @@ export class Core {
             .with("A", () => {
                 type ADecode = [t5, number, (() => void) | undefined, (v: t5) => void];
                 const [src, words, postEffect, storeFunc]: ADecode = match(inst[3]).returnType<ADecode>()
-                    .with("1", () => [BT.strToInt(inst[4]), 1, undefined, (v: t5) => invlaidValue()])
+                    .with("1", () => [BT.strToInt(inst[4]), 1, undefined, (v: t5) => invalidValue()])
                     .with("0", () => [this.getReg(inst[4]), 1, undefined, (v: t5) => this.setReg(inst[4], v)])
                     .with("#", () => {
                         const inst2Val = this.memory.get(this.state.pc + 1);
                         const inst2 = BT.intToStr(inst2Val);
                         return match(inst[4]).returnType<ADecode>()
-                            .with("1", () => [inst2Val, 2, undefined, (v: t5) => invlaidValue()])
+                            .with("1", () => [inst2Val, 2, undefined, (v: t5) => invalidValue()])
                             .with("0", () => [this.memory.get(this.state.dp, inst2Val), 2, undefined, (v: t5) => this.memory.set(this.state.dp, inst2Val, v)])
                             .with("#", () => {
                                 return match(inst2[0]).returnType<ADecode>()
@@ -326,7 +326,7 @@ export class Core {
                         .with("ADC", () => alu.add(AVal, src, this.state.carry))
                         .with("SUB", () => alu.sub(AVal, src, 0))
                         .with("SBC", () => alu.sub(AVal, src, this.state.carry))
-                        .otherwise(invlaidValue);
+                        .otherwise(invalidValue);
                     this.setReg(1, res);
                     if (opInfo.carryUpdate) {
                         this.state.carry = carry;
@@ -350,7 +350,7 @@ export class Core {
                 const incr = match(op)
                     .with("INC", () => 1)
                     .with("DEC", () => -1)
-                    .otherwise(invlaidValue);
+                    .otherwise(invalidValue);
                 const [_, value] = balancedDiv(this.getReg(reg) + incr, 243);
 
                 this.setReg(reg, value);
@@ -369,7 +369,7 @@ export class Core {
                         const imm = BT.strToInt(imm1_bt.slice(2)) * 243 + imm2;
                         return [imm, 3];
                     })
-                    .otherwise(invlaidValue);
+                    .otherwise(invalidValue);
                 const pcAfterFetch = this.state.pc + words;
                 this.state.pc = pcAfterFetch;
 
@@ -378,7 +378,7 @@ export class Core {
                     .with("BP", () => this.state.sign === 1)
                     .with("BZ", () => this.state.sign === 0)
                     .with("BN", () => this.state.sign === -1)
-                    .otherwise(invlaidValue);
+                    .otherwise(invalidValue);
 
                 if (cond && words === 2) {
                     this.state.pc = pcAfterFetch + imm;
@@ -427,7 +427,7 @@ export class Core {
                         .with("OUT", () => {
                             this.output(imm, this.getReg(1));
                         })
-                        .otherwise(invlaidValue);
+                        .otherwise(invalidValue);
                 }
             })
             .with("I3", () => {
@@ -440,7 +440,7 @@ export class Core {
                             this.state.pc = pcAfterFetch + imm;
                         }
                     })
-                    .otherwise(invlaidValue);
+                    .otherwise(invalidValue);
             })
             .with("I5", () => {
                 const imm: t5 = this.memory.get(this.state.pc + 1);
@@ -454,7 +454,7 @@ export class Core {
                     .with("ADDSP", () => {
                         this.state.sp += imm;
                     })
-                    .otherwise(invlaidValue);
+                    .otherwise(invalidValue);
             })
             .with("I8", () => {
                 const imm3: t3 = BT.strToInt(inst.slice(2, 5));
@@ -472,7 +472,7 @@ export class Core {
                         this.state.sp -= 2;
                         this.state.pc = imm3 * 243 + imm5;
                     })
-                    .otherwise(invlaidValue);
+                    .otherwise(invalidValue);
             })
             .with("N", () => {
                 const pcAfterFetch = this.state.pc + 1;
@@ -530,7 +530,7 @@ export class Core {
                         this.state.carry = carry;
                         this.state.sign = sign;
                     })
-                    .otherwise(invlaidValue);
+                    .otherwise(invalidValue);
             })
             .exhaustive();
     }
