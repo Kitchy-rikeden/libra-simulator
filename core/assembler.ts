@@ -74,6 +74,18 @@ export class Assembler {
     this.tokenize(program);
   }
 
+  getLabeledInst(label: string): AsmInst {
+    const idx = this.labels.get(label);
+    if (idx === undefined) {
+      throw new Error(`Undefined label: ${label}`);
+    }
+    const inst = this.insts[idx];
+    if (inst === undefined) {
+      throw new Error(`Undefined label: ${label}`);
+    }
+    return inst;
+  }
+
   rangeCheck(x: number, n: number, strict = false): boolean {
     const max = Math.floor(Math.pow(3, n) / 2);
     if (x < -max || max < x) {
@@ -315,12 +327,12 @@ export class Assembler {
       let length: number;
 
       // ラベル命令
-      if (["J", "BNZ"].includes(op)) {
+      if (["J", "JS", "BNZ"].includes(op)) {
         const name = this.readIdentifier();
         operand = { kind: "label", name, real: undefined };
         length = 1;
       }
-      else if (["CALL", "CAL", "CALD", "JMP", "BP", "BZ", "BN"].includes(op)) {
+      else if (["CALL", "JMP", "BP", "BZ", "BN"].includes(op)) {
         const name = this.readIdentifier();
         operand = { kind: "label", name, real: undefined };
         length = 2;
@@ -391,6 +403,7 @@ export class Assembler {
         operand,
         length,
         offset,
+        line: token.line,
       };
       this.insts.push(inst);
 
@@ -398,35 +411,14 @@ export class Assembler {
     }
   }
 
-  // jumpDistance(inst: AsmInst, dest: string): { distance: number, address: number } {
-  //   const targetInst = this.insts[this.labels.get(dest) as number];
-
-  //   const distance = targetInst.offset - (inst.offset + inst.length);
-  //   const address = this.baseAddress + targetInst.offset;
-
-  //   return { distance, address };
-  // }
-
-  // upcastRealization<T extends JumpRealization | BranchRealization>
-  //   (name: string, real: T | undefined): T {
-  //   if (real === undefined) {
-  //     return { len: 2, kind: "relative", value: real.value };
-  //   }
-  //   else if (real.kind == "relative") {
-  //     const targetOffset = this.labels.get(target) as number;
-  //     const address = this.baseAddress + 
-  //     return { len: 3, kind: "absolute", value: };
-  //   }
-  // }
-
   throwUnresolvableError(): never {
     throw new Error(`Unresolvable instruction at line ${this.resolvingInst?.line}`);
   }
 
   resolveJump(mnemonic: "J" | "JS" | "JMP", label: string, offset: number, length: number, real: JumpRealization | undefined): JumpRealization {
-    const target_inst = this.insts[this.labels.get(label) as number];
-    const distance = target_inst.offset - (offset + length);
-    const address = this.baseAddress + target_inst.offset;
+    const targetInst = this.getLabeledInst(label);
+    const distance = targetInst.offset - (offset + length);
+    const address = this.baseAddress + targetInst.offset;
 
     // 再帰的に解決
     if (real === undefined) {
@@ -442,7 +434,7 @@ export class Assembler {
       }
     }
     else if (real.kind === "short") {
-      if (!this.rangeCheck(real.value, 2)) {
+      if (!this.rangeCheck(distance, 2)) {
         if (mnemonic === "JS") {
           this.throwUnresolvableError();
         }
@@ -452,27 +444,34 @@ export class Assembler {
           return this.resolveJump(mnemonic, label, offset, length, real);
         }
       }
+      else {
+        return { len: 1, kind: "short", value: distance };
+      }
     }
     else if (real.kind === "relative") {
-      if (!this.rangeCheck(real.value, 4)) {
+      if (!this.rangeCheck(distance, 4)) {
         const real: JumpRealization = { len: 3, kind: "absolute", value: address };
         const length = 3;
         return this.resolveJump(mnemonic, label, offset, length, real);
       }
-    }
-    else {
-      if (!this.rangeCheck(real.value, 8)) {
-        this.throwUnresolvableError();
+      else {
+        return { len: 2, kind: "relative", value: distance };
       }
     }
-
-    return real;
+    else {
+      if (!this.rangeCheck(address, 8)) {
+        this.throwUnresolvableError();
+      }
+      else {
+        return { len: 3, kind: "absolute", value: address };
+      }
+    }
   }
 
   resolveBranch(mnemonic: "BP" | "BZ" | "BN" | "BNZ", label: string, offset: number, length: number, real: BranchRealization | undefined): BranchRealization {
-    const target_inst = this.insts[this.labels.get(label) as number];
-    const distance = target_inst.offset - (offset + length);
-    const address = this.baseAddress + target_inst.offset;
+    const targetInst = this.getLabeledInst(label);
+    const distance = targetInst.offset - (offset + length);
+    const address = this.baseAddress + targetInst.offset;
 
     if (real === undefined) {
       if (mnemonic === "BNZ") {
@@ -487,28 +486,35 @@ export class Assembler {
       }
     }
     else if (real.kind === "short") {
-      if (!this.rangeCheck(real.value, 3)) {
+      if (!this.rangeCheck(distance, 3)) {
         this.throwUnresolvableError();
+      }
+      else {
+        return { len: 1, kind: "short", value: distance };
       }
     }
     else if (real.kind === "relative") {
-      if (!this.rangeCheck(real.value, 4)) {
+      if (!this.rangeCheck(distance, 4)) {
         const real: BranchRealization = { len: 3, kind: "absolute", value: address };
         const length = 3;
         return this.resolveBranch(mnemonic, label, offset, length, real);
       }
-    }
-    else {
-      if (!this.rangeCheck(real.value, 8)) {
-        this.throwUnresolvableError();
+      else {
+        return { len: 2, kind: "relative", value: distance };
       }
     }
-
-    return real;
+    else {
+      if (!this.rangeCheck(address, 8)) {
+        this.throwUnresolvableError();
+      }
+      else {
+        return { len: 3, kind: "absolute", value: address };
+      }
+    }
   }
 
   resolveCall(mnemonic: "CALL", label: string, offset: number, length: number, real: CallRealization | undefined): CallRealization {
-    const targetInst = this.insts[this.labels.get(label) as number];
+    const targetInst = this.getLabeledInst(label);
     const address = this.baseAddress + targetInst.offset;
 
     if (real === undefined) {
@@ -517,12 +523,13 @@ export class Assembler {
       return this.resolveCall(mnemonic, label, offset, length, real);
     }
     else {
-      if (!this.rangeCheck(real.value, 8)) {
+      if (!this.rangeCheck(address, 8)) {
         this.throwUnresolvableError();
       }
+      else {
+        return { len: 2, kind: "absolute", value: address };
+      }
     }
-
-    return real;
   }
 
   resolveInst(inst: AsmInst): AsmInst {
@@ -533,15 +540,27 @@ export class Assembler {
     if (operand?.kind === "label") {
       if (mnemonic === "J" || mnemonic === "JS" || mnemonic === "JMP") {
         const real = this.resolveJump(mnemonic, operand.name, inst.offset, inst.length, operand.real as JumpRealization | undefined);
-        return { ...inst, operand: { ...operand, real } };
+        return {
+          ...inst,
+          length: real.len,
+          operand: { ...operand, real }
+        };
       }
       else if (mnemonic === "CALL") {
         const real = this.resolveCall(mnemonic, operand.name, inst.offset, inst.length, operand.real as CallRealization | undefined);
-        return { ...inst, operand: { ...operand, real } };
+        return {
+          ...inst,
+          length: real.len,
+          operand: { ...operand, real }
+        };
       }
       else if (mnemonic === "BP" || mnemonic === "BZ" || mnemonic === "BN" || mnemonic === "BNZ") {
         const real = this.resolveBranch(mnemonic, operand.name, inst.offset, inst.length, operand.real as BranchRealization | undefined);
-        return { ...inst, operand: { ...operand, real } };
+        return {
+          ...inst,
+          length: real.len,
+          operand: { ...operand, real }
+        };
       }
       else {
         throw new Error("unreachable!");
@@ -553,13 +572,26 @@ export class Assembler {
   }
 
   // ラベル命令の更新 -> オフセットの更新を収束するまで繰り返す.
-  relaxation(): boolean {
-    // ラベル命令更新ループ
-    for (let i = 0; i < this.insts.length; i++) {
-      const inst = this.insts[i];
-      const resolvedInst = this.resolveInst(inst);
+  relaxation() {
+    let fixed;
+    do {
+      fixed = true;
 
+      // ラベル命令更新ループ
+      for (let i = 0; i < this.insts.length; i++) {
+        const inst = this.insts[i];
+        const resolvedInst = this.resolveInst(inst);
 
-    }
+        fixed &&= isEqual(inst, resolvedInst);
+        this.insts[i] = resolvedInst;
+      }
+
+      // オフセット更新ループ
+      let offset = 0;
+      for (let i = 0; i < this.insts.length; i++) {
+        this.insts[i].offset = offset;
+        offset += this.insts[i].length;
+      }
+    } while (!fixed);
   }
 }

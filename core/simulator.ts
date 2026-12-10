@@ -393,7 +393,6 @@ export class Core {
                 this.state.pc = pcAfterFetch;
 
                 if (op === "JS") {
-                    const pcAfterFetch = this.state.pc + 1;
                     this.state.pc = pcAfterFetch + imm;
                 } else {
                     match(op)
