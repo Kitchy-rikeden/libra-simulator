@@ -210,7 +210,7 @@ export class Core {
   output: (ch: t2, v: t5) => void;
   input: (ch: t2) => t5;
 
-  constructor(program: string, output: (ch: t2, v: t5) => void, input: (ch: t2) => t5) {
+  constructor(programs: { base: number, codes: string }[], output: (ch: t2, v: t5) => void, input: (ch: t2) => t5) {
     this.state = {
       pc: -3280,
       sp: 3280,
@@ -224,6 +224,13 @@ export class Core {
     this.memory = new Memory();
     this.output = output;
     this.input = input;
+
+    programs.forEach(({ base, codes }) => {
+      const elms = codes.trimEnd().split("\n");
+      for (let i = 0; i < elms.length; i++) {
+        this.memory.set(base + i, BT.strToInt(elms[i]));
+      }
+    });
   }
 
   getReg(r: t1): t5;
@@ -266,7 +273,8 @@ export class Core {
     return this.state;
   }
 
-  step() {
+  // WFI で停止すると true を返す
+  step(): boolean {
     const inst = BT.intToStr(this.memory.get(this.state.pc), 5);
     const [op, opInfo] = decode(inst);
     match(opInfo.argType)
@@ -532,6 +540,8 @@ export class Core {
           .otherwise(invalidValue);
       })
       .exhaustive();
+
+    return op === "WFI";
   }
 }
 

@@ -1,4 +1,4 @@
-import { Assembler } from "../../core/assembler";
+import { Assembler } from "../../core/assembler.js";
 import * as fs from "fs";
 
 function main() {

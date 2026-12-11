@@ -1,3 +1,5 @@
+import { isInteger } from "lodash";
+
 export class BalancedTernary {
     static strToInt(s: string): number {
         // 先頭の0を取り除く
@@ -36,6 +38,9 @@ export class BalancedTernary {
     }
 
     static intToStr(n: number, digits?: number): string {
+        if (isNaN(n)) {
+            return "NaN"
+        }
         let base = 1;
 
         while (true) {
@@ -62,30 +67,16 @@ export class BalancedTernary {
         return digits === undefined ? res : res.padStart(digits, "0");
     }
 
-    static intToAscii(n: number): string {
-        const u = n + 121;  // 下駄をはかせてunsignedに
-        // if (u === 0) {  // NULL
-        //     return "\\0";
-        // }
-        // else if (u === 13) {   // CR
-        //     return "\\r";
-        // }
-        // else if (0x20 <= u && u <= 127) {
-        //     return String.fromCharCode(u);
-        // }
-        // else {  // 範囲外、非対応制御文字は空文字を返す
-        //     return "";
-        // }
-        if (u <= 127) {
-            return String.fromCharCode(u);
+    static digits(x: number): number {
+        let digits = 1;
+        let max = 1;
+        while (true) {
+            if (-max <= x && x <= max) {
+                return digits;
+            }
+            digits += 1;
+            max = max * 3 + 1;
         }
-        else {
-            return "□"
-        }
-    }
-
-    static asciiToInt(c: string): number {
-        return c.charCodeAt(0) - 121;
     }
 }
 

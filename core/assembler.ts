@@ -99,7 +99,7 @@ export class Assembler {
 
   constructor(program: string, base?: number) {
     if (base === undefined) {
-      this.baseAddress = -12 * 243 - 121;
+      this.baseAddress = -13 * 243 - 121;
     } else {
       this.baseAddress = base;
     }
