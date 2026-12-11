@@ -4,43 +4,71 @@ import { BalancedTernary as BT } from "./balanced_ternary";
 import { isa } from "./isa";
 import { t1, t2, t3, t4, t5, t8 } from "./simulator";
 
-
 type Register = "A" | "B" | "C";
 
 type JumpRealization =
+  | { len: 1, kind: "unrealized" }
   | { len: 1, kind: "short"; value: t2 }
   | { len: 2, kind: "relative"; value: t4 }
   | { len: 3, kind: "absolute"; value: t8 }
   ;
 
 type CallRealization =
+  | { len: 1, kind: "unrealized" }
   | { len: 2, kind: "absolute"; value: t8 }
   ;
 
 type BranchRealization =
+  | { len: 1, kind: "unrealized" }
   | { len: 1, kind: "short"; value: t3 }
   | { len: 2, kind: "relative"; value: t4 }
   | { len: 3, kind: "absolute"; value: t8 }
   ;
 
-type Operand =
+type AOperand =
   | { kind: "register"; reg: Register }
-  | { kind: "shortImmediate"; value: t1 }
-  | { kind: "immediate"; value: t5 }
+  | { kind: "shortImmediate"; imm1: t1 }
+  | { kind: "immediate"; imm5: t5 }
   | { kind: "address"; offset: t5 }
-  | { kind: "stack"; offset: t4 }
+  | { kind: "stack"; offset4: t4 }
   | { kind: "indirect"; reg: Register; increment: "+" | "" | "-" }
   | { kind: "fullAddress"; page: t3; offset: t5 }
-  | { kind: "label"; name: string, real: JumpRealization | CallRealization | BranchRealization | undefined }
-  | undefined
+  ;
+
+type JOperand =
+  | { kind: "relative"; value: t4 }
+  | { kind: "absolute"; value: t8 }
+  ;
+
+type ResolvedOperand =
+  | { type: "A"; operand: AOperand }
+  | { type: "R"; reg: Register }
+  | { type: "J"; operand: JOperand }
+  | { type: "I2"; imm2: t2 }
+  | { type: "I3"; imm3: t3 }
+  | { type: "I5"; imm5: t5 }
+  | { type: "I8"; imm8: t8 }
+  | { type: "N" }
+  ;
+
+type AsmOperand =
+  | ResolvedOperand
+  | { type: "JLabel"; label: string; real: JumpRealization }
+  | { type: "CLabel"; label: string; real: CallRealization }
+  | { type: "BLabel"; label: string; real: BranchRealization }
   ;
 
 type AsmInst = {
   mnemonic: string;
-  operand: Operand;
+  operand: AsmOperand;
   length: number;
   offset: number;
   line: number;
+};
+
+type ResolvedInst = {
+  mnemonic: string;
+  operand: ResolvedOperand;
 };
 
 type Token =
@@ -56,8 +84,13 @@ type TokenRequirement =
   | { val: Token["val"] }
   ;
 
+function unreachable(): never {
+  throw new Error("unreachable");
+}
+
 export class Assembler {
   insts: AsmInst[] = [];
+  resolvedInsts: ResolvedInst[] = [];
   labels = new Map<string, number>();
   baseAddress: number;
   tokens: Token[] = [];
@@ -72,6 +105,8 @@ export class Assembler {
     }
 
     this.tokenize(program);
+    this.parse();
+    this.resolve();
   }
 
   getLabeledInst(label: string): AsmInst {
@@ -97,8 +132,13 @@ export class Assembler {
     return true;
   }
 
-  throwInvalidTokenError(token: Token): never {
-    throw new Error(`Invalid token at line ${token.line}: ${token.val}`);
+  throwInvalidTokenError(token: Token | undefined): never {
+    if (token !== undefined) {
+      throw new Error(`Invalid token at line ${token.line}: ${token.val}`);
+    }
+    else {
+      throw new Error("Empty token. Maybe wrong at last line.")
+    }
   }
 
   pushToken(s: string, line: number): void {
@@ -230,16 +270,16 @@ export class Assembler {
     return token.val;
   }
 
-  readAOperand(): Operand {
+  readAOperand(): AOperand {
     const imm = this.tryReadImmediate();
     // 1 trit/ 5 trit 即値
     if (imm !== undefined) {
       if (this.rangeCheck(imm, 1)) {
-        return { kind: "shortImmediate", value: imm };
+        return { kind: "shortImmediate", imm1: imm };
       }
       else {
         this.rangeCheck(imm, 5, true);
-        return { kind: "immediate", value: imm };
+        return { kind: "immediate", imm5: imm };
       }
     }
     else {
@@ -251,7 +291,7 @@ export class Assembler {
           const t1 = this.getToken({ val: "[" });
           const imm = this.readImmediate(4);
           const t2 = this.getToken({ val: "]" });
-          return { kind: "stack", offset: imm };
+          return { kind: "stack", offset4: imm };
         }
         // レジスタ
         else {
@@ -323,19 +363,24 @@ export class Assembler {
 
       // 命令
       const op = this.readIdentifier();
-      let operand: Operand;
+      let operand: AsmOperand;
       let length: number;
 
       // ラベル命令
-      if (["J", "JS", "BNZ"].includes(op)) {
-        const name = this.readIdentifier();
-        operand = { kind: "label", name, real: undefined };
+      if (["J", "JS", "JMP"].includes(op)) {
+        const label = this.readIdentifier();
+        operand = { type: "JLabel", label, real: { len: 1, kind: "unrealized" } };
         length = 1;
       }
-      else if (["CALL", "JMP", "BP", "BZ", "BN"].includes(op)) {
-        const name = this.readIdentifier();
-        operand = { kind: "label", name, real: undefined };
-        length = 2;
+      else if (["CALL"].includes(op)) {
+        const label = this.readIdentifier();
+        operand = { type: "CLabel", label, real: { len: 1, kind: "unrealized" } };
+        length = 1;
+      }
+      else if (["BP", "BZ", "BN", "BNZ"].includes(op)) {
+        const label = this.readIdentifier();
+        operand = { type: "BLabel", label, real: { len: 1, kind: "unrealized" } };
+        length = 1;
       }
       // その他命令
       else {
@@ -345,7 +390,7 @@ export class Assembler {
         }
 
         const ty = opInfo.argType;
-        [operand, length] = match(ty).returnType<[Operand, number]>()
+        [operand, length] = match(ty).returnType<[AsmOperand, number]>()
           .with("A", () => {
             const operand = this.readAOperand();
             const length = match(operand?.kind)
@@ -361,37 +406,31 @@ export class Assembler {
             if (op === "ST" && (operand?.kind === "shortImmediate" || operand?.kind === "immediate")) {
               throw new Error(`Invalid Operand for ST at line ${this.lastToken?.line}`);
             }
-            return [operand, length];
+            return [{ type: "A", operand }, length];
           })
           .with("R", () => {
             const reg = this.readRegister();
-            const operand: Operand = { kind: "register", reg };
+            const operand: AsmOperand = { type: "R", reg };
             const length = 1;
             return [operand, length];
           })
-          .with("J", () => {
-            throw new Error("unreachable");
-          })
+          .with("J", unreachable) // Processed in Label
           .with("I2", () => {
-            const value = this.readImmediate(2);
-            const operand: Operand = { kind: "immediate", value };
+            const imm2 = this.readImmediate(2);
+            const operand: AsmOperand = { type: "I2", imm2 };
             const length = 1;
             return [operand, length];
           })
-          .with("I3", () => {
-            throw new Error("unreachable");
-          })
+          .with("I3", unreachable) // Only BNZ
           .with("I5", () => {
-            const value = this.readImmediate(5);
-            const operand: Operand = { kind: "immediate", value };
+            const imm5 = this.readImmediate(5);
+            const operand: AsmOperand = { type: "I5", imm5 };
             const length = 2;
             return [operand, length];
           })
-          .with("I8", () => {
-            throw new Error("unreachable");
-          })
+          .with("I8", unreachable) // Only CALL
           .with("N", () => {
-            const operand: Operand = undefined;
+            const operand: AsmOperand = { type: "N" };
             const length = 1;
             return [operand, length];
           })
@@ -415,156 +454,160 @@ export class Assembler {
     throw new Error(`Unresolvable instruction at line ${this.resolvingInst?.line}`);
   }
 
-  resolveJump(mnemonic: "J" | "JS" | "JMP", label: string, offset: number, length: number, real: JumpRealization | undefined): JumpRealization {
+  resolveJump(mnemonic: string, label: string, offset: number, length: number, real: JumpRealization): JumpRealization {
     const targetInst = this.getLabeledInst(label);
     const distance = targetInst.offset - (offset + length);
     const address = this.baseAddress + targetInst.offset;
 
     // 再帰的に解決
-    if (real === undefined) {
-      if (mnemonic === "J" || mnemonic === "JS") {
-        const real: JumpRealization = { len: 1, kind: "short", value: distance };
-        const length = 1;
-        return this.resolveJump(mnemonic, label, offset, length, real);
-      }
-      else {
-        const real: JumpRealization = { len: 2, kind: "relative", value: distance };
-        const length = 2;
-        return this.resolveJump(mnemonic, label, offset, length, real);
-      }
-    }
-    else if (real.kind === "short") {
-      if (!this.rangeCheck(distance, 2)) {
-        if (mnemonic === "JS") {
-          this.throwUnresolvableError();
+    const res = match(real).returnType<JumpRealization>()
+      .with({ kind: "unrealized" }, () => {
+        if (mnemonic === "J" || mnemonic === "JS") {
+          const real: JumpRealization = { len: 1, kind: "short", value: distance };
+          const length = 1;
+          return this.resolveJump(mnemonic, label, offset, length, real);
         }
         else {
           const real: JumpRealization = { len: 2, kind: "relative", value: distance };
           const length = 2;
           return this.resolveJump(mnemonic, label, offset, length, real);
         }
-      }
-      else {
-        return { len: 1, kind: "short", value: distance };
-      }
-    }
-    else if (real.kind === "relative") {
-      if (!this.rangeCheck(distance, 4)) {
-        const real: JumpRealization = { len: 3, kind: "absolute", value: address };
-        const length = 3;
-        return this.resolveJump(mnemonic, label, offset, length, real);
-      }
-      else {
-        return { len: 2, kind: "relative", value: distance };
-      }
-    }
-    else {
-      if (!this.rangeCheck(address, 8)) {
-        this.throwUnresolvableError();
-      }
-      else {
-        return { len: 3, kind: "absolute", value: address };
-      }
-    }
+      })
+      .with({ kind: "short" }, () => {
+        if (!this.rangeCheck(distance, 2)) {
+          if (mnemonic === "JS") {
+            this.throwUnresolvableError();
+          }
+          else {
+            const real: JumpRealization = { len: 2, kind: "relative", value: distance };
+            const length = 2;
+            return this.resolveJump(mnemonic, label, offset, length, real);
+          }
+        }
+        else {
+          return { len: 1, kind: "short", value: distance };
+        }
+      })
+      .with({ kind: "relative" }, () => {
+        if (!this.rangeCheck(distance, 4)) {
+          const real: JumpRealization = { len: 3, kind: "absolute", value: address };
+          const length = 3;
+          return this.resolveJump(mnemonic, label, offset, length, real);
+        }
+        else {
+          return { len: 2, kind: "relative", value: distance };
+        }
+      })
+      .with({ kind: "absolute" }, () => {
+        if (!this.rangeCheck(address, 8)) {
+          this.throwUnresolvableError();
+        }
+        else {
+          return { len: 3, kind: "absolute", value: address };
+        }
+      })
+      .exhaustive();
+    return res;
   }
 
-  resolveBranch(mnemonic: "BP" | "BZ" | "BN" | "BNZ", label: string, offset: number, length: number, real: BranchRealization | undefined): BranchRealization {
+  resolveBranch(mnemonic: string, label: string, offset: number, length: number, real: BranchRealization): BranchRealization {
     const targetInst = this.getLabeledInst(label);
     const distance = targetInst.offset - (offset + length);
     const address = this.baseAddress + targetInst.offset;
 
-    if (real === undefined) {
-      if (mnemonic === "BNZ") {
-        const real: BranchRealization = { len: 1, kind: "short", value: distance };
-        const length = 1;
-        return this.resolveBranch(mnemonic, label, offset, length, real);
-      }
-      else {
-        const real: BranchRealization = { len: 2, kind: "relative", value: distance };
-        const length = 2;
-        return this.resolveBranch(mnemonic, label, offset, length, real);
-      }
-    }
-    else if (real.kind === "short") {
-      if (!this.rangeCheck(distance, 3)) {
-        this.throwUnresolvableError();
-      }
-      else {
-        return { len: 1, kind: "short", value: distance };
-      }
-    }
-    else if (real.kind === "relative") {
-      if (!this.rangeCheck(distance, 4)) {
-        const real: BranchRealization = { len: 3, kind: "absolute", value: address };
-        const length = 3;
-        return this.resolveBranch(mnemonic, label, offset, length, real);
-      }
-      else {
-        return { len: 2, kind: "relative", value: distance };
-      }
-    }
-    else {
-      if (!this.rangeCheck(address, 8)) {
-        this.throwUnresolvableError();
-      }
-      else {
-        return { len: 3, kind: "absolute", value: address };
-      }
-    }
+    const res = match(real).returnType<BranchRealization>()
+      .with({ kind: "unrealized" }, () => {
+        if (mnemonic === "BNZ") {
+          const real: BranchRealization = { len: 1, kind: "short", value: distance };
+          const length = 1;
+          return this.resolveBranch(mnemonic, label, offset, length, real);
+        }
+        else {
+          const real: BranchRealization = { len: 2, kind: "relative", value: distance };
+          const length = 2;
+          return this.resolveBranch(mnemonic, label, offset, length, real);
+        }
+      })
+      .with({ kind: "short" }, () => {
+        if (!this.rangeCheck(distance, 3)) {
+          this.throwUnresolvableError();
+        }
+        else {
+          return { len: 1, kind: "short", value: distance };
+        }
+      })
+      .with({ kind: "relative" }, () => {
+        if (!this.rangeCheck(distance, 4)) {
+          const real: BranchRealization = { len: 3, kind: "absolute", value: address };
+          const length = 3;
+          return this.resolveBranch(mnemonic, label, offset, length, real);
+        }
+        else {
+          return { len: 2, kind: "relative", value: distance };
+        }
+      })
+      .with({ kind: "absolute" }, () => {
+        if (!this.rangeCheck(address, 8)) {
+          this.throwUnresolvableError();
+        }
+        else {
+          return { len: 3, kind: "absolute", value: address };
+        }
+      })
+      .exhaustive();
+    return res;
   }
 
-  resolveCall(mnemonic: "CALL", label: string, offset: number, length: number, real: CallRealization | undefined): CallRealization {
+  resolveCall(mnemonic: string, label: string, offset: number, length: number, real: CallRealization): CallRealization {
     const targetInst = this.getLabeledInst(label);
     const address = this.baseAddress + targetInst.offset;
 
-    if (real === undefined) {
-      const real: CallRealization = { len: 2, kind: "absolute", value: address };
-      const length = 2;
-      return this.resolveCall(mnemonic, label, offset, length, real);
-    }
-    else {
-      if (!this.rangeCheck(address, 8)) {
-        this.throwUnresolvableError();
-      }
-      else {
-        return { len: 2, kind: "absolute", value: address };
-      }
-    }
+    const res = match(real).returnType<CallRealization>()
+      .with({ kind: "unrealized" }, () => {
+        const real: CallRealization = { len: 2, kind: "absolute", value: address };
+        const length = 2;
+        return this.resolveCall(mnemonic, label, offset, length, real);
+      })
+      .with({ kind: "absolute" }, () => {
+        if (!this.rangeCheck(address, 8)) {
+          this.throwUnresolvableError();
+        }
+        else {
+          return { len: 2, kind: "absolute", value: address };
+        }
+      })
+      .exhaustive();
+    return res;
   }
 
-  resolveInst(inst: AsmInst): AsmInst {
+  resolveInstStep(inst: AsmInst): AsmInst {
     this.resolvingInst = inst;
     const operand = inst.operand;
     const mnemonic = inst.mnemonic;
 
-    if (operand?.kind === "label") {
-      if (mnemonic === "J" || mnemonic === "JS" || mnemonic === "JMP") {
-        const real = this.resolveJump(mnemonic, operand.name, inst.offset, inst.length, operand.real as JumpRealization | undefined);
-        return {
-          ...inst,
-          length: real.len,
-          operand: { ...operand, real }
-        };
-      }
-      else if (mnemonic === "CALL") {
-        const real = this.resolveCall(mnemonic, operand.name, inst.offset, inst.length, operand.real as CallRealization | undefined);
-        return {
-          ...inst,
-          length: real.len,
-          operand: { ...operand, real }
-        };
-      }
-      else if (mnemonic === "BP" || mnemonic === "BZ" || mnemonic === "BN" || mnemonic === "BNZ") {
-        const real = this.resolveBranch(mnemonic, operand.name, inst.offset, inst.length, operand.real as BranchRealization | undefined);
-        return {
-          ...inst,
-          length: real.len,
-          operand: { ...operand, real }
-        };
-      }
-      else {
-        throw new Error("unreachable!");
-      }
+    if (operand.type === "JLabel") {
+      const real = this.resolveJump(mnemonic, operand.label, inst.offset, inst.length, operand.real);
+      return {
+        ...inst,
+        length: real.len,
+        operand: { ...operand, real }
+      };
+    }
+    else if (operand.type === "CLabel") {
+      const real = this.resolveCall(mnemonic, operand.label, inst.offset, inst.length, operand.real);
+      return {
+        ...inst,
+        length: real.len,
+        operand: { ...operand, real }
+      };
+    }
+    else if (operand.type === "BLabel") {
+      const real = this.resolveBranch(mnemonic, operand.label, inst.offset, inst.length, operand.real);
+      return {
+        ...inst,
+        length: real.len,
+        operand: { ...operand, real }
+      };
     }
     else {
       return inst;
@@ -572,7 +615,7 @@ export class Assembler {
   }
 
   // ラベル命令の更新 -> オフセットの更新を収束するまで繰り返す.
-  relaxation() {
+  resolve() {
     let fixed;
     do {
       fixed = true;
@@ -580,7 +623,7 @@ export class Assembler {
       // ラベル命令更新ループ
       for (let i = 0; i < this.insts.length; i++) {
         const inst = this.insts[i];
-        const resolvedInst = this.resolveInst(inst);
+        const resolvedInst = this.resolveInstStep(inst);
 
         fixed &&= isEqual(inst, resolvedInst);
         this.insts[i] = resolvedInst;
@@ -593,5 +636,207 @@ export class Assembler {
         offset += this.insts[i].length;
       }
     } while (!fixed);
+
+    // 疑似命令, ラベル引数を実命令に変換
+    for (let i = 0; i < this.insts.length; i++) {
+      const inst = this.insts[i];
+      const operand = inst.operand;
+
+      if (operand.type === "JLabel") {
+        const fixedInst = match(operand.real).returnType<ResolvedInst>()
+          .with({ kind: "short" }, ({ value }) => ({
+            mnemonic: "JS",
+            operand: { type: "I2", imm2: value }
+          }))
+          .with({ kind: "relative" }, ({ value }) => ({
+            mnemonic: "JMP",
+            operand: { type: "J", operand: { kind: "relative", value } }
+          }))
+          .with({ kind: "absolute" }, ({ value }) => ({
+            mnemonic: "JMP",
+            operand: { type: "J", operand: { kind: "absolute", value } }
+          }))
+          .otherwise(unreachable);
+        this.resolvedInsts.push(fixedInst);
+      }
+      else if (operand.type === "CLabel") {
+        const fixedInst = match(operand.real).returnType<ResolvedInst>()
+          .with({ kind: "absolute" }, ({ value }) => ({
+            mnemonic: "CALL",
+            operand: { type: "I8", imm8: value }
+          }))
+          .otherwise(unreachable);
+        this.resolvedInsts.push(fixedInst);
+      }
+      else if (operand.type === "BLabel") {
+        const fixedInst = match(operand.real).returnType<ResolvedInst>()
+          .with({ kind: "short" }, ({ value }) => ({
+            mnemonic: "BNZ",
+            operand: { type: "I3", imm3: value }
+          }))
+          .with({ kind: "relative" }, ({ value }) => ({
+            mnemonic: inst.mnemonic,
+            operand: { type: "J", operand: { kind: "relative", value } }
+          }))
+          .with({ kind: "absolute" }, ({ value }) => ({
+            mnemonic: inst.mnemonic,
+            operand: { type: "J", operand: { kind: "absolute", value } }
+          }))
+          .otherwise(unreachable);
+        this.resolvedInsts.push(fixedInst);
+      }
+      else {
+        const fixedInst: ResolvedInst = {
+          mnemonic: inst.mnemonic,
+          operand
+        };
+        this.resolvedInsts.push(fixedInst);
+      }
+    }
+  }
+
+  reg2str(reg: Register): string {
+    return match(reg)
+      .with("A", () => "1")
+      .with("B", () => "0")
+      .with("C", () => "#")
+      .exhaustive();
+  }
+
+  assemble(): string {
+    let lines: string[] = [];
+
+    for (let i = 0; i < this.resolvedInsts.length; i++) {
+      const inst = this.resolvedInsts[i];
+      const info = isa[inst.mnemonic];
+
+      match(info.argType)
+        .with("A", () => {
+          if (inst.operand.type !== "A") {
+            unreachable();
+          }
+          const operand: AOperand = inst.operand.operand;
+          const head = info.opcode.slice(0, 3);
+          match(operand)
+            .with({ kind: "shortImmediate" }, ({ imm1 }) => {
+              const tail1 = "1";
+              const tail2 = BT.intToStr(imm1);
+              lines.push(head + tail1 + tail2);
+            })
+            .with({ kind: "register" }, ({ reg }) => {
+              const tail1 = "0";
+              const tail2 = this.reg2str(reg);
+              lines.push(head + tail1 + tail2);
+            })
+            .with({ kind: "immediate" }, ({ imm5 }) => {
+              const tail = "#1";
+              lines.push(head + tail);
+              lines.push(BT.intToStr(imm5, 5));
+            })
+            .with({ kind: "address" }, ({ offset }) => {
+              const tail = "#0";
+              lines.push(head + tail);
+              lines.push(BT.intToStr(offset, 5));
+            })
+            .with({ kind: "indirect" }, ({ reg, increment }) => {
+              const tail = "##";
+              const second1 = "1";
+              const second2 = this.reg2str(reg);
+              const second3 = match(increment)
+                .with("+", () => "1")
+                .with("", () => "0")
+                .with("-", () => "#")
+                .exhaustive();
+              lines.push(head + tail);
+              lines.push(second1 + second2 + second3 + "00");
+            })
+            .with({ kind: "stack" }, ({ offset4 }) => {
+              const tail = "##";
+              const secondHead = "0";
+              const secondTail = BT.intToStr(offset4, 4);
+              lines.push(head + tail);
+              lines.push(secondHead + secondTail);
+            })
+            .with({ kind: "fullAddress" }, ({ page, offset }) => {
+              const tail = "##";
+              const secondHead = "#";
+              const secondTail = BT.intToStr(page, 3);
+              lines.push(head + tail);
+              lines.push(secondHead + "0" + secondTail);
+              lines.push(BT.intToStr(offset, 5));
+            })
+            .exhaustive();
+        })
+        .with("R", () => {
+          if (inst.operand.type !== "R") {
+            unreachable();
+          }
+          const head = info.opcode.slice(0, 4);
+          const tail = this.reg2str(inst.operand.reg);
+          lines.push(head + tail);
+        })
+        .with("J", () => {
+          if (inst.operand.type !== "J") {
+            unreachable();
+          }
+          lines.push(info.opcode);
+          match(inst.operand.operand)
+            .with({ kind: "relative" }, ({ value }) => {
+              const secondHead = "0";
+              const secondTail = BT.intToStr(value, 4);
+              lines.push(secondHead + secondTail);
+            })
+            .with({ kind: "absolute" }, ({ value }) => {
+              const secondHead = "#";
+              const imm8 = BT.intToStr(value, 8);
+              const secondTail = imm8.slice(0, 3);
+              lines.push(secondHead + "0" + secondTail);
+              lines.push(imm8.slice(3, 8));
+            })
+            .exhaustive();
+        })
+        .with("I2", () => {
+          if (inst.operand.type !== "I2") {
+            unreachable();
+          }
+          const head = info.opcode.slice(0, 3);
+          const imm2 = BT.intToStr(inst.operand.imm2, 2);
+          lines.push(head + imm2);
+        })
+        .with("I3", () => {
+          if (inst.operand.type !== "I3") {
+            unreachable();
+          }
+          const head = info.opcode.slice(0, 2);
+          const imm3 = BT.intToStr(inst.operand.imm3, 3);
+          lines.push(head + imm3);
+        })
+        .with("I5", () => {
+          if (inst.operand.type !== "I5") {
+            unreachable();
+          }
+          lines.push(info.opcode);
+          lines.push(BT.intToStr(inst.operand.imm5, 5));
+        })
+        .with("I8", () => {
+          if (inst.operand.type !== "I8") {
+            unreachable();
+          }
+          const head = info.opcode.slice(0, 2);
+          const imm8 = BT.intToStr(inst.operand.imm8, 8);
+          const tail = imm8.slice(0, 3);
+          lines.push(head + tail);
+          lines.push(imm8.slice(3, 8));
+        })
+        .with("N", () => {
+          if (inst.operand.type !== "N") {
+            unreachable();
+          }
+          lines.push(info.opcode);
+        })
+        .exhaustive();
+    }
+
+    return lines.join("\n");
   }
 }
