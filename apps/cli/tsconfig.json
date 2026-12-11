@@ -3,14 +3,21 @@
   "compilerOptions": {
     "rootDir": "../..",
     "outDir": "dist",
-    "module": "CommonJS",
-    "moduleResolution": "node",
-    "lib": ["ES2022"],
-    "types": ["node"],
-    "baseUrl": ".",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "lib": [
+      "ES2022"
+    ],
+    "types": [
+      "node"
+    ],
     "paths": {
-      "@core/*": ["../../core/*"]
+      "@core/*": [
+        "../../core/*"
+      ]
     }
   },
-  "include": ["*.ts"]
+  "include": [
+    "*.ts"
+  ]
 }
