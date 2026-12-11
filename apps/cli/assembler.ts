@@ -1,4 +1,4 @@
-import { assemble } from "../../core/assembler";
+import { Assembler } from "../../core/assembler";
 import * as fs from "fs";
 
 function main() {
@@ -9,8 +9,8 @@ function main() {
     }
 
     const programText = fs.readFileSync(programPath, { encoding: "utf-8" });
-    const machineCode = assemble(programText);
-    process.stdout.write(machineCode.join("\n") + "\n");
+    const machineCode = new Assembler(programText).assemble();
+    process.stdout.write(machineCode + "\n");
 }
 
 main();
